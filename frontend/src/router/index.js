@@ -1,0 +1,35 @@
+import Vue from 'vue'
+import Router from 'vue-router'
+
+import Login from '../views/Login.vue'
+import Register from '../views/Register.vue'
+import Dashboard from '../views/Dashboard.vue'
+import ResumeEditor from '../views/ResumeEditor.vue'
+
+Vue.use(Router)
+
+const router = new Router({
+  mode: 'history',
+  routes: [
+    { path: '/', redirect: '/dashboard' },
+    { path: '/login', component: Login },
+    { path: '/register', component: Register },
+    { path: '/dashboard', component: Dashboard, meta: { requiresAuth: true } },
+    { path: '/resume/:id?', component: ResumeEditor, meta: { requiresAuth: true } }
+  ]
+})
+
+router.beforeEach((to, from, next) => {
+  const token = localStorage.getItem('token')
+  if (to.matched.some(r => r.meta.requiresAuth) && !token) {
+    next('/login')
+    return
+  }
+  if ((to.path === '/login' || to.path === '/register') && token) {
+    next('/dashboard')
+    return
+  }
+  next()
+})
+
+export default router
