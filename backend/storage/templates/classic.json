@@ -1,0 +1,103 @@
+{
+  "id": "classic",
+  "name": "经典模板",
+  "description": "适合校招/社招，简洁清晰",
+  "thumbnail": "/templates/classic.svg",
+  "schema_version": 2,
+  "content": {
+    "schema_version": 2,
+    "basic": {
+      "name": "简小历",
+      "gender": "男",
+      "age": "20",
+      "phone": "13366668888",
+      "email": "user@jianliben.com",
+      "avatar_url": "",
+      "education": "本科",
+      "job_target": "意向岗位",
+      "status": "未在职，目前正在找工作"
+    },
+    "modules": [
+      {
+        "id": "education",
+        "type": "list",
+        "title": "教育背景",
+        "enabled": true,
+        "order": 10,
+        "items": [
+          {
+            "time": "2014/09-2017/06",
+            "org": "XX大学",
+            "role": "XX学历-XX专业",
+            "detail_html": "<p>主修课程：尽量填写和意向岗位相关的主修课程</p><p>成绩排名：成绩优异的话可在这里填写成绩排名及GPA信息</p>"
+          }
+        ]
+      },
+      {
+        "id": "internships",
+        "type": "list",
+        "title": "实习经历",
+        "enabled": true,
+        "order": 20,
+        "items": [
+          {
+            "time": "2016/03-2017/03",
+            "org": "XX公司或XX实践",
+            "role": "XX岗位或XX角色",
+            "detail_html": "<p>应届生可填写校内外的实践经历，说明你做了什么、用了哪些工具方法、取得什么成果</p>"
+          }
+        ]
+      },
+      {
+        "id": "experience",
+        "type": "list",
+        "title": "工作经历",
+        "enabled": true,
+        "order": 30,
+        "items": [
+          {
+            "time": "2017/03-2018/03",
+            "org": "XX公司",
+            "role": "XX岗位",
+            "detail_html": "<p>公司介绍：如有必要，这里可对公司做简单的介绍</p><p>你负责了什么事情，运用了哪些工具和方法，取得了什么成果，分条陈列</p>"
+          }
+        ]
+      },
+      {
+        "id": "projects",
+        "type": "list",
+        "title": "项目经历",
+        "enabled": true,
+        "order": 40,
+        "items": [
+          {
+            "time": "2016/03-2017/03",
+            "org": "XX项目",
+            "role": "XX角色",
+            "detail_html": "<p>项目介绍：如有必要，这里可对项目做简单的介绍</p><p>你负责了什么事情，运用了哪些工具和方法，取得了什么成果，分条陈列</p>"
+          }
+        ]
+      },
+      {
+        "id": "skills",
+        "type": "text",
+        "title": "专业技能",
+        "enabled": true,
+        "order": 50,
+        "content_html": "<ul><li>能熟练使用XX工具做XX工作</li><li>有XX技能实践经验，能完成XX工作</li><li>取得XX证书，能熟练处理XX工作</li></ul>"
+      },
+      {
+        "id": "self_evaluation",
+        "type": "text",
+        "title": "自我评价",
+        "enabled": true,
+        "order": 60,
+        "content_html": "<ul><li>个人技能、知识描述</li><li>个人能力、特长描述</li><li>个人性格、特点描述</li></ul>"
+      }
+    ],
+    "settings": {
+      "template_id": "classic"
+    }
+  }
+}
+

@@ -1,0 +1,73 @@
+{
+  "id": "minimal",
+  "name": "极简模板",
+  "description": "极简排版，突出重点",
+  "thumbnail": "/templates/minimal.svg",
+  "schema_version": 2,
+  "content": {
+    "schema_version": 2,
+    "basic": {
+      "name": "简小历",
+      "gender": "男",
+      "age": "20",
+      "phone": "13366668888",
+      "email": "user@jianliben.com",
+      "avatar_url": "",
+      "education": "本科",
+      "job_target": "意向岗位",
+      "status": "未在职，目前正在找工作"
+    },
+    "modules": [
+      {
+        "id": "education",
+        "type": "list",
+        "title": "教育背景",
+        "enabled": true,
+        "order": 10,
+        "items": [
+          {
+            "time": "2014/09-2017/06",
+            "org": "XX大学",
+            "role": "XX学历-XX专业",
+            "detail_html": "<p>主修课程：尽量填写和意向岗位相关的主修课程</p><p>成绩排名：成绩优异的话可在这里填写成绩排名及GPA信息</p>"
+          }
+        ]
+      },
+      {
+        "id": "projects",
+        "type": "list",
+        "title": "项目经历",
+        "enabled": true,
+        "order": 20,
+        "items": [
+          {
+            "time": "2016/03-2017/03",
+            "org": "XX项目",
+            "role": "XX角色",
+            "detail_html": "<p>你负责了什么事情，运用了哪些工具和方法，取得了什么成果，分条陈列</p>"
+          }
+        ]
+      },
+      {
+        "id": "skills",
+        "type": "text",
+        "title": "专业技能",
+        "enabled": true,
+        "order": 30,
+        "content_html": "<ul><li>能熟练使用XX工具做XX工作</li><li>有XX技能实践经验，能完成XX工作</li><li>取得XX证书，能熟练处理XX工作</li></ul>"
+      },
+      {
+        "id": "self_evaluation",
+        "type": "text",
+        "title": "自我评价",
+        "enabled": true,
+        "order": 40,
+        "content_html": "<ul><li>个人技能、知识描述</li><li>个人能力、特长描述</li><li>个人性格、特点描述</li></ul>"
+      }
+    ],
+    "settings": {
+      "template_id": "minimal"
+    }
+  }
+}
+

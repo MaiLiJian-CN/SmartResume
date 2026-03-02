@@ -1,25 +1,31 @@
 package main
 
 import (
-    "log"
+	"log"
 
-    "smartresume-backend/config"
-    "smartresume-backend/internal/handlers"
-    "smartresume-backend/internal/router"
-    "smartresume-backend/internal/services"
+	"smartresume-backend/config"
+	"smartresume-backend/internal/handlers"
+	"smartresume-backend/internal/router"
+	"smartresume-backend/internal/services"
 )
 
 func main() {
-    cfg := config.Load()
+	cfg := config.Load()
+	if cfg.Env != "dev" && (cfg.JwtSecret == "" || cfg.JwtSecret == "dev-secret") {
+		log.Fatal("JWT_SECRET must be set in non-dev environments")
+	}
 
-    services.InitDB(cfg)
-    handlers.Init(cfg)
+	db := services.InitDB(cfg)
+	if err := services.EnsureTemplates(db); err != nil {
+		log.Fatalf("ensure templates failed: %v", err)
+	}
+	handlers.Init(cfg)
 
-    r := router.New(cfg)
+	r := router.New(cfg)
 
-    addr := cfg.ServerAddr()
-    log.Printf("SmartResume backend listening on %s", addr)
-    if err := r.Run(addr); err != nil {
-        log.Fatalf("server error: %v", err)
-    }
+	addr := cfg.ServerAddr()
+	log.Printf("SmartResume backend listening on %s", addr)
+	if err := r.Run(addr); err != nil {
+		log.Fatalf("server error: %v", err)
+	}
 }

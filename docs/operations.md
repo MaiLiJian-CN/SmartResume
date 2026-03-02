@@ -1,132 +1,85 @@
-# 项目操作文档（V1）
+# 项目操作指南（V2）
 
-本文档作为项目接口规范与数据库结构对齐说明，确保前后端一致。
+本文档用于你后续执行初始化与部署时的操作对齐。
 
-## 数据库结构
+## 一、初始化（/init 对应的操作）
 
-数据库名：`Resume`
+首次启动建议用仓库根目录脚本：
 
-### users
-
-- `id` BIGINT UNSIGNED PK
-- `email` VARCHAR(255) UNIQUE
-- `password_hash` VARCHAR(255)
-- `nickname` VARCHAR(64)
-- `created_at` TIMESTAMP
-
-### resumes
-
-- `id` BIGINT UNSIGNED PK
-- `user_id` BIGINT UNSIGNED FK -> users.id
-- `title` VARCHAR(255)
-- `content` JSON
-- `created_at` TIMESTAMP
-- `updated_at` TIMESTAMP
-
-### ai_reports
-
-- `id` BIGINT UNSIGNED PK
-- `resume_id` BIGINT UNSIGNED FK -> resumes.id
-- `user_id` BIGINT UNSIGNED FK -> users.id
-- `analysis` MEDIUMTEXT
-- `created_at` TIMESTAMP
-
-SQL 迁移：`backend/storage/migrations/001_init.sql`
-
-## API 接口规范
-
-### 统一响应格式
-
-```json
-{ "code": 0, "message": "ok", "data": {} }
+```bash
+DB_USER=many DB_PASS=Welcome12 ./init.sh
 ```
 
-### 错误示例
+脚本会做：
 
-```json
-{ "code": 400, "message": "invalid payload" }
+- 创建数据库 `smart_resume`
+- 顺序执行 `backend/storage/migrations/*.sql`
+- 导入模板种子（`backend/storage/templates/*.json`）
+
+手工执行也可以：
+
+```bash
+mysql -h 127.0.0.1 -u many -pWelcome12 < backend/storage/migrations/001_init.sql
+mysql -h 127.0.0.1 -u many -pWelcome12 < backend/storage/migrations/002_templates.sql
+...
 ```
 
-### 鉴权规则
+## 二、启动/停止
 
-- 需要登录的接口必须携带 `Authorization: Bearer <token>`
-- 未登录返回：`{ "code": 401, "message": "missing token" }` 或 `{ "code": 401, "message": "invalid token" }`
+推荐使用脚本管理进程与日志：
 
-### Auth
+```bash
+./smartset.sh start
+./smartset.sh status
+./smartset.sh logs
+./smartset.sh stop
+```
 
-- `POST /api/auth/register`
-- 请求字段：
-- `email` string
-- `password` string
-- `nickname` string
-- 成功响应 data：
-- `token` string
-- `user` object
+日志与 PID：
 
-- `POST /api/auth/login`
-- 请求字段：
-- `email` string
-- `password` string
-- 成功响应 data：
-- `token` string
-- `user` object
+- 日志：`logs/`
+- PID：`run/`
 
-### Resume
+## 三、后端配置要点
 
-- `GET /api/resumes`
-- 说明：获取当前用户简历列表
-- 成功响应 data：
-- `items` array
-- `items[].id` number
-- `items[].title` string
-- `items[].content` object
-- `items[].created_at` string
-- `items[].updated_at` string
+`backend/.env`（由 `backend/.env.example` 复制）：
 
-- `POST /api/resumes`
-- 说明：新建简历
-- 请求字段：
-- `title` string
-- `content` object
-- 成功响应 data：
-- `item` object
+- `MYSQL_DSN`
+- `JWT_SECRET`
+- `PUBLIC_BASE_URL`
 
-- `GET /api/resumes/:id`
-- 说明：获取单个简历
-- 成功响应 data：
-- `item` object
+`PUBLIC_BASE_URL` 很关键：
 
-- `PUT /api/resumes/:id`
-- 说明：更新简历
-- 请求字段：
-- `title` string
-- `content` object
-- 成功响应 data：
-- `item` object
+- 用于预览/导出 HTML 拼接 `uploads` 资源的绝对 URL
+- 生产环境建议设置为你的公网访问地址（如 `http://115.190.126.145:8088`）
 
-### AI
+## 四、PDF 中文字体
 
-- `POST /api/ai/analyze`
-- 说明：分析简历
-- 请求字段：
-- `resume_id` number（可选）
-- `content` object
-- 成功响应 data：
-- `analysis` string
+后端导出 PDF 使用 headless Chrome。
 
-## 前端页面与接口映射
+服务器必须安装中文字体，否则中文会变方框。Ubuntu：
 
-- 登录页：`frontend/src/views/Login.vue`
-- 调用：`POST /api/auth/login`
+```bash
+sudo apt update
+sudo apt install -y fonts-noto-cjk fonts-noto-cjk-extra
+sudo fc-cache -fv
+```
 
-- 注册页：`frontend/src/views/Register.vue`
-- 调用：`POST /api/auth/register`
+## 五、简历内容（V2 模块化）
 
-- 简历列表：`frontend/src/views/Dashboard.vue`
-- 调用：`GET /api/resumes`
+核心结构：`basic + modules`。
 
-- 简历编辑：`frontend/src/views/ResumeEditor.vue`
-- 调用：`GET /api/resumes/:id`
-- 调用：`POST /api/resumes`
-- 调用：`PUT /api/resumes/:id`
-- 调用：`POST /api/ai/analyze`
+- list 模块：大标题 + 一行（time/org/role）+ 一段富文本（detail_html）
+- text 模块：大标题 + 富文本（content_html）
+- 标题不写死，用户可编辑
+
+前端编辑器文件：
+
+- `frontend/src/views/ResumeEditor.vue`
+- 富文本组件：`frontend/src/components/RichTextEditor.vue`
+
+## 六、接口与表结构
+
+- API：`docs/api.md`
+- DB：`docs/schema.md`
+

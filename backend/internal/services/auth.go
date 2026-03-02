@@ -17,6 +17,7 @@ func GenerateToken(secret string, userID uint64, email string) (string, error) {
         UserID: userID,
         Email:  email,
         RegisteredClaims: jwt.RegisteredClaims{
+            Issuer:    "smartresume",
             ExpiresAt: jwt.NewNumericDate(time.Now().Add(7 * 24 * time.Hour)),
             IssuedAt:  jwt.NewNumericDate(time.Now()),
         },
@@ -28,8 +29,11 @@ func GenerateToken(secret string, userID uint64, email string) (string, error) {
 
 func ParseToken(secret, tokenStr string) (*Claims, error) {
     token, err := jwt.ParseWithClaims(tokenStr, &Claims{}, func(t *jwt.Token) (interface{}, error) {
+        if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+            return nil, jwt.ErrTokenSignatureInvalid
+        }
         return []byte(secret), nil
-    })
+    }, jwt.WithIssuer("smartresume"))
     if err != nil {
         return nil, err
     }

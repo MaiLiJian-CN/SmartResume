@@ -1,45 +1,540 @@
 <template>
   <div class="page">
-    <el-card>
-      <div class="header">
+    <div class="topbar">
+      <div>
+        <el-button class="back-btn" icon="el-icon-arrow-left" @click="goBack">返回</el-button>
         <h2>简历编辑</h2>
-        <div>
-          <el-button @click="save">保存</el-button>
-          <el-button type="primary" @click="analyze">AI 分析</el-button>
-        </div>
+        <p class="subtitle">模块化编辑：模块可增删、标题可改、顺序可调，右侧实时预览。</p>
       </div>
+      <div class="actions">
+        <el-button @click="openPreview">预览</el-button>
+        <el-button @click="exportPdf">导出 PDF</el-button>
+        <el-button @click="save">保存</el-button>
+        <el-button type="primary" @click="analyze">AI 分析</el-button>
+      </div>
+    </div>
 
-      <el-form :model="form" label-width="100px">
-        <el-form-item label="标题">
-          <el-input v-model="form.title" />
-        </el-form-item>
-        <el-form-item label="内容 JSON">
-          <el-input type="textarea" v-model="form.contentText" :rows="12" />
-        </el-form-item>
-      </el-form>
+    <div class="grid">
+      <el-card class="panel">
+        <el-form :model="form" label-width="90px">
+          <el-form-item label="简历标题">
+            <el-input v-model="form.title" placeholder="例如：安全测试实习生-麦立健" />
+          </el-form-item>
+        </el-form>
 
-      <el-divider />
-      <pre class="result">{{ analysis }}</pre>
-    </el-card>
+        <div class="section-title">基础信息</div>
+        <el-form :model="content.basic" label-width="90px">
+          <el-form-item label="头像">
+            <div class="avatar-row">
+              <el-upload
+                class="avatar-uploader"
+                :show-file-list="false"
+                :auto-upload="true"
+                action=""
+                accept="image/*"
+                :http-request="handleAvatarUpload"
+              >
+                <div class="avatar-box">
+                  <img v-if="content.basic.avatar_url" :src="content.basic.avatar_url" class="avatar-img" />
+                  <div v-else class="avatar-placeholder">上传照片</div>
+                </div>
+              </el-upload>
+              <div class="avatar-tip">建议使用正面证件照，背景简洁。</div>
+            </div>
+          </el-form-item>
+          <el-form-item label="姓名">
+            <el-input v-model="content.basic.name" />
+          </el-form-item>
+          <el-form-item label="性别">
+            <el-radio-group v-model="content.basic.gender">
+              <el-radio label="男">男</el-radio>
+              <el-radio label="女">女</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="年龄">
+            <el-input-number v-model="content.basic.age" :min="15" :max="90" controls-position="right" />
+          </el-form-item>
+          <el-form-item label="经验">
+            <el-select v-model="content.basic.experience" placeholder="请选择工作经验" style="width: 100%">
+              <el-option label="在校生" value="在校生" />
+              <el-option label="应届生" value="应届生" />
+              <el-option label="无经验" value="无经验" />
+              <el-option v-for="n in 9" :key="'exp-' + n" :label="`${n}年`" :value="`${n}年`" />
+              <el-option label="10年以上" value="10年以上" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="手机">
+            <el-input v-model="content.basic.phone" />
+          </el-form-item>
+          <el-form-item label="邮箱">
+            <el-input v-model="content.basic.email" />
+          </el-form-item>
+        </el-form>
+
+        <div class="section-title row">
+          <span>模块</span>
+          <div class="row-actions">
+            <el-button size="mini" type="primary" @click="addModule('list')">+ 添加列表模块</el-button>
+            <el-button size="mini" @click="addModule('text')">+ 添加文本模块</el-button>
+          </div>
+        </div>
+
+        <div class="modules">
+          <el-card v-for="(m, idx) in sortedModules" :key="m.id" class="module">
+            <div class="module-head">
+              <el-input v-model="m.title" size="mini" placeholder="模块标题（可改）" class="module-title" />
+              <div class="module-actions">
+                <el-switch v-model="m.enabled" active-text="显示" inactive-text="隐藏" />
+                <el-button size="mini" @click="moveUp(m.id)" :disabled="idx === 0">上移</el-button>
+                <el-button size="mini" @click="moveDown(m.id)" :disabled="idx === sortedModules.length - 1">下移</el-button>
+                <el-button size="mini" type="danger" @click="removeModule(m.id)">删除模块</el-button>
+              </div>
+            </div>
+
+            <div v-if="m.type === 'list'" class="module-body">
+              <div class="item" v-for="(it, itIdx) in m.items" :key="m.id + ':' + itIdx">
+                <div class="item-row">
+                  <el-input v-model="it.time" size="mini" placeholder="时间（如 2025/07-至今）" />
+                  <el-input v-model="it.org" size="mini" placeholder="组织（公司/学校/项目）" />
+                  <el-input v-model="it.role" size="mini" placeholder="岗位/角色/专业" />
+                  <el-button size="mini" type="danger" @click="removeItem(m.id, itIdx)">删除本条</el-button>
+                </div>
+                <rich-text-editor
+                  v-model="it.detail_html"
+                  :font-size.sync="it.detail_style.font_size"
+                  :line-height.sync="it.detail_style.line_height"
+                  placeholder="补充具体内容（支持富文本）"
+                />
+              </div>
+              <el-button plain size="mini" @click="addItem(m.id)">+ 新增一条</el-button>
+            </div>
+
+            <div v-else class="module-body">
+              <rich-text-editor
+                v-model="m.content_html"
+                :font-size.sync="m.content_style.font_size"
+                :line-height.sync="m.content_style.line_height"
+                placeholder="补充内容（支持富文本）"
+              />
+            </div>
+          </el-card>
+        </div>
+
+        <el-divider />
+        <pre class="result">{{ analysis }}</pre>
+      </el-card>
+
+      <el-card class="panel preview">
+        <div class="live-toolbar">
+          <div class="page-hint" :class="{ over: isOverOnePage }">{{ pageHint }}</div>
+          <div class="live-actions">
+            <el-button size="mini" type="primary" :disabled="!isOverOnePage" @click="fitToOnePage">
+              适配1页
+            </el-button>
+            <el-button size="mini" :disabled="Number(pageFitScale) === 1" @click="resetPageFit">
+              重置
+            </el-button>
+          </div>
+        </div>
+
+        <div class="live-preview-frame" v-loading="livePreviewLoading">
+          <iframe
+            v-if="livePreviewHtml"
+            ref="liveIframe"
+            class="iframe"
+            :srcdoc="livePreviewHtml"
+            sandbox="allow-same-origin"
+            @load="onLiveIframeLoad"
+          ></iframe>
+          <el-empty v-else description="暂无预览内容" />
+        </div>
+      </el-card>
+    </div>
+
+    <el-dialog title="预览" :visible.sync="previewVisible" width="860px">
+      <div class="preview-frame">
+        <iframe
+          v-if="previewHtml"
+          class="iframe"
+          :srcdoc="previewHtml"
+          sandbox="allow-same-origin"
+        ></iframe>
+        <el-empty v-else description="暂无预览内容" />
+      </div>
+      <span slot="footer" class="dialog-footer">
+        <el-button @click="previewVisible = false">关闭</el-button>
+      </span>
+    </el-dialog>
   </div>
 </template>
 
 <script>
-import { createResume, updateResume, analyzeResume, getResume } from '../api/resume'
+import { createResume, updateResume, analyzeResume, getResume, previewResume, previewResumeByContent, exportResumePdf } from '../api/resume'
+import { listTemplates } from '../api/templates'
+import { uploadAvatar } from '../api/upload'
+import RichTextEditor from '../components/RichTextEditor.vue'
+
+const newId = () => `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+
+const defaultV2 = () => ({
+  schema_version: 2,
+  basic: {
+    name: '',
+    gender: '男',
+    age: 20,
+    experience: '在校生',
+    phone: '',
+    email: '',
+    avatar_url: ''
+  },
+  modules: [
+    {
+      id: 'education',
+      type: 'list',
+      title: '教育背景',
+      enabled: true,
+      order: 10,
+      items: [{ time: '', org: '', role: '', detail_html: '', detail_style: { font_size: 13, line_height: 1.7 } }]
+    },
+    {
+      id: 'internships',
+      type: 'list',
+      title: '实习经历',
+      enabled: true,
+      order: 20,
+      items: [{ time: '', org: '', role: '', detail_html: '', detail_style: { font_size: 13, line_height: 1.7 } }]
+    },
+    {
+      id: 'projects',
+      type: 'list',
+      title: '项目经历',
+      enabled: true,
+      order: 30,
+      items: [{ time: '', org: '', role: '', detail_html: '', detail_style: { font_size: 13, line_height: 1.7 } }]
+    },
+    {
+      id: 'skills',
+      type: 'text',
+      title: '专业技能',
+      enabled: true,
+      order: 40,
+      content_html: '',
+      content_style: { font_size: 13, line_height: 1.7 }
+    },
+    {
+      id: 'self_evaluation',
+      type: 'text',
+      title: '自我评价',
+      enabled: true,
+      order: 50,
+      content_html: '',
+      content_style: { font_size: 13, line_height: 1.7 }
+    }
+  ],
+  settings: { template_id: 'classic', page_fit_scale: 1 }
+})
 
 export default {
+  components: { RichTextEditor },
   data() {
     return {
-      form: { title: '', contentText: '' },
-      analysis: ''
+      form: { title: '默认简历' },
+      content: defaultV2(),
+      analysis: '',
+      previewVisible: false,
+      previewHtml: '',
+
+      livePreviewLoading: false,
+      livePreviewHtml: '',
+      liveA4HeightPx: 0,
+      liveContentHeightPx: 0,
+      livePageCount: 1,
+      previewScaleOverride: null,
+      livePreviewTimer: null
+    }
+  },
+  computed: {
+    sortedModules() {
+      return (this.content.modules || []).slice().sort((a, b) => {
+        const oa = Number(a.order || 0)
+        const ob = Number(b.order || 0)
+        if (oa === ob) return String(a.id).localeCompare(String(b.id))
+        return oa - ob
+      })
+    },
+    previewModules() {
+      return this.sortedModules.filter(m => m.enabled !== false)
+    },
+    pageFitScale() {
+      const settings = (this.content && this.content.settings) || {}
+      const s = Number(settings.page_fit_scale || 1)
+      if (!Number.isFinite(s) || Number.isNaN(s)) return 1
+      return Math.min(1, Math.max(0.6, s))
+    },
+    effectivePreviewScale() {
+      const ov = this.previewScaleOverride
+      if (ov === null || ov === undefined) return this.pageFitScale
+      const s = Number(ov)
+      if (!Number.isFinite(s) || Number.isNaN(s)) return this.pageFitScale
+      return Math.min(1, Math.max(0.6, s))
+    },
+    isOverOnePage() {
+      return this.livePageCount > 1
+    },
+    pageHint() {
+      const scale = Math.round(this.effectivePreviewScale * 100)
+      if (!this.liveA4HeightPx) return `缩放 ${scale}%`
+      return this.isOverOnePage ? `预计 ${this.livePageCount} 页（缩放 ${scale}%）` : `预计 1 页（缩放 ${scale}%）`
     }
   },
   async created() {
     if (this.$route.params.id) {
       await this.load()
+      this.scheduleLivePreview()
+      return
+    }
+    await this.loadTemplateIfNeeded()
+    this.scheduleLivePreview()
+  },
+  watch: {
+    content: {
+      deep: true,
+      handler() {
+        this.ensureSettings()
+        this.scheduleLivePreview()
+      }
+    },
+    'form.title'() {
+      this.scheduleLivePreview()
     }
   },
   methods: {
+    goBack() {
+      // Prefer browser history when available; fallback to dashboard.
+      if (window.history && window.history.length > 1) {
+        this.$router.back()
+        return
+      }
+      this.$router.push('/dashboard')
+    },
+    normalizeContent(v) {
+      // Defensive defaults so the editor doesn't crash on partial payloads.
+      const base = defaultV2()
+      const next = Object.assign(base, v || {})
+      next.schema_version = 2
+      next.basic = Object.assign(base.basic, (v && v.basic) || {})
+      next.settings = Object.assign({}, base.settings, (v && v.settings) || {})
+      if (next.settings.page_fit_scale === undefined || next.settings.page_fit_scale === null) {
+        next.settings.page_fit_scale = 1
+      }
+      const pfs = Number(next.settings.page_fit_scale)
+      next.settings.page_fit_scale = Number.isFinite(pfs) && !Number.isNaN(pfs) ? pfs : 1
+      if (typeof next.basic.age === 'string') {
+        const n = Number(next.basic.age)
+        if (!Number.isNaN(n)) next.basic.age = n
+      }
+      next.modules = Array.isArray(v && v.modules) ? v.modules : base.modules
+      // Ensure style defaults exist.
+      next.modules = (next.modules || []).map(m => {
+        const mm = Object.assign({}, m)
+        if (mm.type === 'text') {
+          if (!mm.content_style) mm.content_style = { font_size: 13, line_height: 1.7 }
+          if (!mm.content_style.font_size) mm.content_style.font_size = 13
+          if (!mm.content_style.line_height) mm.content_style.line_height = 1.7
+        } else if (mm.type === 'list') {
+          mm.items = Array.isArray(mm.items) ? mm.items : []
+          mm.items = mm.items.map(it => {
+            const ii = Object.assign({ time: '', org: '', role: '', detail_html: '' }, it)
+            if (!ii.detail_style) ii.detail_style = { font_size: 13, line_height: 1.7 }
+            if (!ii.detail_style.font_size) ii.detail_style.font_size = 13
+            if (!ii.detail_style.line_height) ii.detail_style.line_height = 1.7
+            return ii
+          })
+          if (mm.items.length === 0) {
+            mm.items = [{ time: '', org: '', role: '', detail_html: '', detail_style: { font_size: 13, line_height: 1.7 } }]
+          }
+        }
+        return mm
+      })
+      return next
+    },
+    ensureSettings() {
+      if (!this.content) return
+      if (!this.content.settings) this.$set(this.content, 'settings', {})
+      if (this.content.settings.page_fit_scale === undefined || this.content.settings.page_fit_scale === null) {
+        this.$set(this.content.settings, 'page_fit_scale', 1)
+      }
+    },
+    scheduleLivePreview() {
+      if (this.livePreviewTimer) clearTimeout(this.livePreviewTimer)
+      this.livePreviewTimer = setTimeout(() => {
+        this.refreshLivePreview()
+      }, 450)
+    },
+    async refreshLivePreview() {
+      this.livePreviewLoading = true
+      try {
+        const payload = { title: this.form.title, content: this.content }
+        const res = await previewResumeByContent(payload)
+        if (res.data.code !== 0) return
+        this.livePreviewHtml = (res.data.data && res.data.data.html) || ''
+      } catch (err) {
+        // silent for live preview
+      } finally {
+        this.livePreviewLoading = false
+      }
+    },
+    async onLiveIframeLoad() {
+      const iframe = this.$refs.liveIframe
+      if (!iframe || !iframe.contentDocument) return
+
+      try {
+        iframe.contentDocument.documentElement.style.setProperty('--sr-scale', String(this.effectivePreviewScale))
+      } catch (err) {
+        // ignore
+      }
+
+      await this.recomputeLivePageStatus()
+    },
+    async recomputeLivePageStatus() {
+      const iframe = this.$refs.liveIframe
+      if (!iframe || !iframe.contentDocument) return
+      const doc = iframe.contentDocument
+      const win = doc.defaultView
+      if (!win) return
+
+      await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)))
+
+      let ruler = doc.getElementById('sr-a4-ruler')
+      if (!ruler) {
+        ruler = doc.createElement('div')
+        ruler.id = 'sr-a4-ruler'
+        ruler.setAttribute(
+          'style',
+          'position:absolute;left:-9999px;top:0;width:1px;height:297mm;overflow:hidden;pointer-events:none;'
+        )
+        doc.body.appendChild(ruler)
+      }
+      const a4 = Math.round(ruler.getBoundingClientRect().height)
+      this.liveA4HeightPx = a4
+
+      const page = doc.querySelector('.page') || doc.body
+      const sheet = doc.querySelector('.sheet') || page
+      const cs = win.getComputedStyle(page)
+      const paddingTop = parseFloat(cs.paddingTop || '0') || 0
+      const paddingBottom = parseFloat(cs.paddingBottom || '0') || 0
+      const contentHeight = Math.ceil((sheet.scrollHeight || 0) + paddingTop + paddingBottom)
+      this.liveContentHeightPx = contentHeight
+
+      const pages = a4 > 0 ? Math.max(1, Math.ceil(contentHeight / a4)) : 1
+      this.livePageCount = pages
+
+      this.injectA4GuideLine(doc, a4, pages)
+    },
+    injectA4GuideLine(doc, a4HeightPx, pageCount) {
+      const page = doc.querySelector('.page')
+      if (!page) return
+
+      let guide = doc.getElementById('sr-a4-guide')
+      if (!guide) {
+        guide = doc.createElement('div')
+        guide.id = 'sr-a4-guide'
+        guide.setAttribute(
+          'style',
+          'position:absolute;left:0;right:0;border-top:1px dashed #ef4444;pointer-events:none;z-index:9999;'
+        )
+        page.appendChild(guide)
+      }
+
+      if (pageCount <= 1 || !a4HeightPx) {
+        guide.style.display = 'none'
+        return
+      }
+
+      guide.style.display = 'block'
+      guide.style.top = `${a4HeightPx}px`
+    },
+    async fitToOnePage() {
+      if (!this.livePreviewHtml) {
+        await this.refreshLivePreview()
+        // wait next tick for iframe load
+        await this.$nextTick()
+      }
+      await this.recomputeLivePageStatus()
+
+      const iframe = this.$refs.liveIframe
+      if (!iframe || !iframe.contentDocument) return
+
+      if (this.livePageCount <= 1) {
+        this.previewScaleOverride = null
+        this.$message.success('已在1页内')
+        return
+      }
+
+      const minScale = 0.6
+      let low = minScale
+      let high = 1
+
+      // Check minScale.
+      this.previewScaleOverride = minScale
+      iframe.contentDocument.documentElement.style.setProperty('--sr-scale', String(this.effectivePreviewScale))
+      await this.recomputeLivePageStatus()
+      if (this.livePageCount > 1) {
+        this.$message.warning('内容过多，最小压缩仍超过1页')
+        this.previewScaleOverride = null
+        iframe.contentDocument.documentElement.style.setProperty('--sr-scale', String(this.pageFitScale))
+        await this.recomputeLivePageStatus()
+        return
+      }
+
+      for (let i = 0; i < 10; i++) {
+        const mid = (low + high) / 2
+        this.previewScaleOverride = mid
+        iframe.contentDocument.documentElement.style.setProperty('--sr-scale', String(this.effectivePreviewScale))
+        await this.recomputeLivePageStatus()
+        if (this.livePageCount <= 1) {
+          low = mid
+        } else {
+          high = mid
+        }
+      }
+
+      const finalScale = Math.min(1, Math.max(minScale, Number(low.toFixed(3))))
+      this.previewScaleOverride = null
+      this.$set(this.content.settings, 'page_fit_scale', finalScale)
+      iframe.contentDocument.documentElement.style.setProperty('--sr-scale', String(finalScale))
+      await this.recomputeLivePageStatus()
+      this.$message.success(`已设置缩放 ${Math.round(finalScale * 100)}%（记得保存）`)
+    },
+    async resetPageFit() {
+      this.ensureSettings()
+      this.previewScaleOverride = null
+      this.$set(this.content.settings, 'page_fit_scale', 1)
+      const iframe = this.$refs.liveIframe
+      if (iframe && iframe.contentDocument) {
+        iframe.contentDocument.documentElement.style.setProperty('--sr-scale', '1')
+        await this.recomputeLivePageStatus()
+      }
+    },
+    async loadTemplateIfNeeded() {
+      const templateId = this.$route.query.template || localStorage.getItem('preferredTemplateId') || ''
+      if (!templateId) return
+      try {
+        const res = await listTemplates()
+        if (res.data.code !== 0) {
+          this.$message.error(res.data.message || '模板加载失败')
+          return
+        }
+        const items = res.data.data.items || []
+        const tpl = items.find(item => item.id === templateId)
+        if (tpl && tpl.content) {
+          this.content = this.normalizeContent(tpl.content)
+          this.content.settings = Object.assign({}, this.content.settings || {}, { template_id: templateId })
+        }
+      } catch (err) {
+        this.$message.error('模板加载失败')
+      }
+    },
     async load() {
       try {
         const res = await getResume(this.$route.params.id)
@@ -48,39 +543,151 @@ export default {
           return
         }
         const item = res.data.data.item
-        this.form.title = item.title
-        this.form.contentText = JSON.stringify(item.content || {}, null, 2)
+        this.form.title = item.title || '默认简历'
+        this.content = this.normalizeContent(item.content || {})
       } catch (err) {
         this.$message.error('加载失败')
       }
     },
-    parseContent() {
+    addModule(type) {
+      const maxOrder = Math.max(0, ...(this.content.modules || []).map(m => Number(m.order || 0)))
+      if (!Array.isArray(this.content.modules)) this.content.modules = []
+      if (type === 'text') {
+        this.content.modules.push({
+          id: newId(),
+          type: 'text',
+          title: '新模块',
+          enabled: true,
+          order: maxOrder + 10,
+          content_html: '',
+          content_style: { font_size: 13, line_height: 1.7 }
+        })
+      } else {
+        this.content.modules.push({
+          id: newId(),
+          type: 'list',
+          title: '新模块',
+          enabled: true,
+          order: maxOrder + 10,
+          items: [{ time: '', org: '', role: '', detail_html: '', detail_style: { font_size: 13, line_height: 1.7 } }]
+        })
+      }
+    },
+    removeModule(id) {
+      this.content.modules = (this.content.modules || []).filter(m => m.id !== id)
+    },
+    moveUp(id) {
+      const mods = this.sortedModules
+      const idx = mods.findIndex(m => m.id === id)
+      if (idx <= 0) return
+      const cur = mods[idx]
+      const prev = mods[idx - 1]
+      const tmp = cur.order
+      cur.order = prev.order
+      prev.order = tmp
+    },
+    moveDown(id) {
+      const mods = this.sortedModules
+      const idx = mods.findIndex(m => m.id === id)
+      if (idx < 0 || idx >= mods.length - 1) return
+      const cur = mods[idx]
+      const next = mods[idx + 1]
+      const tmp = cur.order
+      cur.order = next.order
+      next.order = tmp
+    },
+    addItem(moduleId) {
+      const m = (this.content.modules || []).find(x => x.id === moduleId)
+      if (!m || m.type !== 'list') return
+      if (!Array.isArray(m.items)) m.items = []
+      m.items.push({ time: '', org: '', role: '', detail_html: '', detail_style: { font_size: 13, line_height: 1.7 } })
+    },
+    removeItem(moduleId, idx) {
+      const m = (this.content.modules || []).find(x => x.id === moduleId)
+      if (!m || m.type !== 'list') return
+      m.items.splice(idx, 1)
+      if (m.items.length === 0) {
+        m.items.push({ time: '', org: '', role: '', detail_html: '', detail_style: { font_size: 13, line_height: 1.7 } })
+      }
+    },
+    htmlStyle(style) {
+      const s = style || {}
+      const fs = Number(s.font_size || 13)
+      const lh = Number(s.line_height || 1.7)
+      return { fontSize: `${fs}px`, lineHeight: String(lh) }
+    },
+    async handleAvatarUpload(payload) {
+      if (!payload || !payload.file) return
+      const resumeId = this.$route.params.id ? String(this.$route.params.id) : ''
+      const scope = resumeId ? 'resume' : 'profile'
       try {
-        return JSON.parse(this.form.contentText)
+        const res = await uploadAvatar(payload.file, { scope, resumeId })
+        if (res.data.code !== 0) {
+          this.$message.error(res.data.message || '上传失败')
+          return
+        }
+        this.content.basic.avatar_url = res.data.data.url
       } catch (err) {
-        this.$message.error('内容不是合法 JSON')
-        return null
+        this.$message.error('上传失败')
       }
     },
     async save() {
-      const content = this.parseContent()
-      if (!content) return
-
-      const payload = { title: this.form.title, content }
-      if (this.$route.params.id) {
-        await updateResume(this.$route.params.id, payload)
-      } else {
-        await createResume(payload)
+      const payload = { title: this.form.title, content: this.content }
+      try {
+        if (this.$route.params.id) {
+          await updateResume(this.$route.params.id, payload)
+        } else {
+          const res = await createResume(payload)
+          if (res.data.code === 0 && res.data.data && res.data.data.item) {
+            this.$router.replace(`/resume/${res.data.data.item.id}`)
+          }
+        }
+        this.$message.success('已保存')
+      } catch (err) {
+        this.$message.error('保存失败')
       }
-      this.$message.success('已保存')
+    },
+    async openPreview() {
+      if (!this.$route.params.id) {
+        this.$message.warning('请先保存简历后再预览')
+        return
+      }
+      try {
+        const res = await previewResume(this.$route.params.id)
+        if (res.data.code !== 0) {
+          this.$message.error(res.data.message || '预览失败')
+          return
+        }
+        this.previewHtml = res.data.data.html || ''
+        this.previewVisible = true
+      } catch (err) {
+        this.$message.error('预览失败')
+      }
+    },
+    async exportPdf() {
+      if (!this.$route.params.id) {
+        this.$message.warning('请先保存简历后再导出')
+        return
+      }
+      try {
+        const res = await exportResumePdf(this.$route.params.id)
+        const blob = new Blob([res.data], { type: 'application/pdf' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `resume-${this.$route.params.id}.pdf`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+      } catch (err) {
+        this.$message.error('导出失败')
+      }
     },
     async analyze() {
-      const content = this.parseContent()
-      if (!content) return
-
       const payload = {
         resume_id: this.$route.params.id ? Number(this.$route.params.id) : 0,
-        content
+        content: this.content
       }
       const res = await analyzeResume(payload)
       if (res.data.code !== 0) {
@@ -97,15 +704,267 @@ export default {
 .page {
   padding: 24px;
 }
-.header {
+.topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-bottom: 16px;
 }
+.back-btn {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.subtitle {
+  color: #6b7280;
+  margin-top: 4px;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+}
+.preview-frame {
+  height: 70vh;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.panel {
+  min-height: 640px;
+}
+.live-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.page-hint {
+  font-size: 12px;
+  color: #6b7280;
+}
+.page-hint.over {
+  color: #b91c1c;
+  font-weight: 600;
+}
+.live-actions {
+  display: flex;
+  gap: 8px;
+}
+.live-preview-frame {
+  height: 72vh;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.section-title {
+  font-weight: 600;
+  margin: 16px 0 8px;
+  color: #374151;
+}
+.section-title.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.row-actions {
+  display: flex;
+  gap: 8px;
+}
+.modules {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.module {
+  background: #fff;
+}
+.module-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.module-title {
+  max-width: 260px;
+}
+.module-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.module-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.item {
+  padding: 10px;
+  border: 1px solid #eef2f7;
+  border-radius: 8px;
+  background: #fafbff;
+}
+.item-row {
+  display: grid;
+  grid-template-columns: 1.1fr 1.2fr 1.1fr auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.preview {
+  background: #f4f6f8;
+}
+.resume {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 24px;
+  min-height: 640px;
+  font-family: "Noto Serif SC", "Times New Roman", serif;
+  color: #1f2937;
+}
+.resume-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding-bottom: 16px;
+  border-bottom: 2px solid #111827;
+  margin-bottom: 20px;
+}
+.resume-name {
+  font-size: 28px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.resume-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+  color: #4b5563;
+}
+.resume-avatar {
+  width: 90px;
+  height: 120px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #f9fafb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.resume-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.resume-avatar-placeholder {
+  color: #9ca3af;
+  font-size: 12px;
+}
+.resume-section {
+  margin-bottom: 18px;
+}
+.resume-title {
+  font-weight: 700;
+  margin-bottom: 10px;
+  font-size: 16px;
+  color: #111827;
+  border-bottom: 1px solid #e5e7eb;
+  padding-bottom: 6px;
+}
+.resume-block {
+  margin-bottom: 12px;
+}
+.resume-row {
+  display: grid;
+  grid-template-columns: 160px 1fr auto;
+  gap: 12px;
+  font-size: 13px;
+  color: #111827;
+  margin-bottom: 6px;
+}
+.resume-time {
+  color: #374151;
+}
+.resume-org {
+  font-weight: 600;
+}
+.resume-role {
+  color: #374151;
+  white-space: nowrap;
+}
+.resume-html {
+  font-size: 13px;
+  color: #4b5563;
+  line-height: 1.6;
+}
+.avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.avatar-box {
+  width: 90px;
+  height: 120px;
+  border: 1px dashed #d1d5db;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  cursor: pointer;
+}
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.avatar-placeholder {
+  color: #9ca3af;
+  font-size: 12px;
+}
+.avatar-tip {
+  color: #6b7280;
+  font-size: 12px;
+}
 .result {
   background: #f6f8fa;
   padding: 12px;
   border-radius: 6px;
+}
+@media (max-width: 1100px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .item-row {
+    grid-template-columns: 1fr;
+  }
+  .resume-row {
+    grid-template-columns: 1fr;
+  }
+  .module-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .module-title {
+    max-width: 100%;
+  }
 }
 </style>

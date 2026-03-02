@@ -5,6 +5,7 @@ import Login from '../views/Login.vue'
 import Register from '../views/Register.vue'
 import Dashboard from '../views/Dashboard.vue'
 import ResumeEditor from '../views/ResumeEditor.vue'
+import store from '../store'
 
 Vue.use(Router)
 
@@ -20,7 +21,7 @@ const router = new Router({
 })
 
 router.beforeEach((to, from, next) => {
-  const token = localStorage.getItem('token')
+  const token = store.state.token || localStorage.getItem('token')
   if (to.matched.some(r => r.meta.requiresAuth) && !token) {
     next('/login')
     return
