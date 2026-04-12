@@ -8,6 +8,7 @@ import (
 	"smartresume-backend/config"
 	"smartresume-backend/internal/handlers"
 	"smartresume-backend/internal/middleware"
+	"smartresume-backend/internal/services"
 )
 
 func New(cfg *config.Config) *gin.Engine {
@@ -15,18 +16,20 @@ func New(cfg *config.Config) *gin.Engine {
 	r.Use(gin.Logger(), gin.Recovery())
 	r.MaxMultipartMemory = 2 << 20
 
-	r.Static("/uploads", "./storage/uploads")
+	r.Static("/uploads", services.UploadsRootDir())
 
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
 
 	api := r.Group("/api")
 	{
+		api.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
 		api.GET("/templates", handlers.ListTemplates)
 
 		auth := api.Group("/auth")
 		{
 			auth.POST("/register", handlers.Register)
 			auth.POST("/login", handlers.Login)
+			auth.POST("/reset_password", handlers.ResetPassword)
 		}
 
 		resumes := api.Group("/resumes")

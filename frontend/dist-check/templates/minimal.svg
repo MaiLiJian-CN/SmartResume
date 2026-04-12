@@ -1,0 +1,24 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='640' height='420' viewBox='0 0 640 420'>
+  <defs>
+    <linearGradient id='minimal-bg' x1='0' x2='1' y1='0' y2='1'>
+      <stop offset='0%' stop-color='#f8fafc'/>
+      <stop offset='100%' stop-color='#f1f5f9'/>
+    </linearGradient>
+  </defs>
+  <rect width='640' height='420' rx='22' fill='url(#minimal-bg)' />
+  <rect x='48' y='48' width='544' height='324' rx='12' fill='#ffffff'/>
+
+  <rect x='84' y='84' width='220' height='18' rx='6' fill='#111827'/>
+  <rect x='84' y='112' width='140' height='8' rx='4' fill='#9ca3af'/>
+
+  <rect x='84' y='156' width='472' height='6' rx='3' fill='#e5e7eb'/>
+  <rect x='84' y='176' width='432' height='6' rx='3' fill='#e5e7eb'/>
+  <rect x='84' y='196' width='388' height='6' rx='3' fill='#e5e7eb'/>
+
+  <rect x='84' y='236' width='140' height='10' rx='5' fill='#111827'/>
+  <rect x='84' y='256' width='472' height='6' rx='3' fill='#e5e7eb'/>
+  <rect x='84' y='276' width='432' height='6' rx='3' fill='#e5e7eb'/>
+
+  <rect x='84' y='316' width='220' height='8' rx='4' fill='#9ca3af'/>
+  <rect x='84' y='334' width='180' height='8' rx='4' fill='#9ca3af'/>
+</svg>

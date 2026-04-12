@@ -24,6 +24,13 @@ type loginReq struct {
 	Password string `json:"password"`
 }
 
+type resetPasswordReq struct {
+	Nickname        string `json:"nickname"`
+	Email           string `json:"email"`
+	Password        string `json:"password"`
+	ConfirmPassword string `json:"confirm_password"`
+}
+
 func Register(c *gin.Context) {
 	var req registerReq
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -165,4 +172,59 @@ func Login(c *gin.Context) {
 		"token": token,
 		"user":  user,
 	})
+}
+
+// ResetPassword allows a user to reset password by providing matching nickname and email.
+// Request: {"nickname":"many","email":"a@b.com","password":"123456","confirm_password":"123456"}
+func ResetPassword(c *gin.Context) {
+	var req resetPasswordReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, 400, "invalid payload")
+		return
+	}
+
+	req.Nickname = strings.TrimSpace(req.Nickname)
+	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if req.Nickname == "" || req.Email == "" || req.Password == "" || req.ConfirmPassword == "" {
+		fail(c, 400, "missing fields")
+		return
+	}
+	if !services.IsValidEmail(req.Email) {
+		fail(c, 400, "invalid email")
+		return
+	}
+	if req.Password != req.ConfirmPassword {
+		fail(c, 400, "passwords do not match")
+		return
+	}
+	if len(req.Password) < 6 {
+		fail(c, 400, "password too short")
+		return
+	}
+
+	var user models.User
+	if err := services.DB.Where("nickname = ? AND email = ?", req.Nickname, req.Email).First(&user).Error; err != nil {
+		fail(c, 400, "user not found")
+		return
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		fail(c, 500, "password hash failed")
+		return
+	}
+
+	now := time.Now()
+	if err := services.DB.Model(&models.User{}).Where("id = ?", user.ID).Updates(map[string]any{
+		"password_hash":     string(hash),
+		"login_fail_count":  0,
+		"last_login_fail_at": nil,
+		"locked_until":       nil,
+		"updated_at":         now,
+	}).Error; err != nil {
+		fail(c, 500, "update password failed")
+		return
+	}
+
+	ok(c, gin.H{"message": "ok"})
 }

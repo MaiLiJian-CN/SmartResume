@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"smartresume-backend/internal/services"
 )
 
 type uploadResp struct {
@@ -48,7 +50,7 @@ func UploadAvatar(c *gin.Context) {
 	}
 	resumeID := strings.TrimSpace(c.PostForm("resume_id"))
 
-	baseDir := filepath.Join("./storage/uploads", "user", strconv.FormatUint(userID, 10))
+	baseDir := filepath.Join(services.UploadsRootDir(), "user", strconv.FormatUint(userID, 10))
 	relativeDir := filepath.Join("user", strconv.FormatUint(userID, 10))
 
 	filename := ""

@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="page">
     <header class="hero">
       <div class="hero-carousel">
@@ -34,7 +34,7 @@
             <el-dropdown-menu slot="dropdown" class="user-menu">
               <el-dropdown-item disabled class="user-email">
                 <span class="email-dot">@</span>
-                <span class="email-text">{{ userEmail || "unknown" }}</span>
+                <span class="email-text">{{ userEmail || 'unknown' }}</span>
               </el-dropdown-item>
               <el-dropdown-item command="start">开始写简历</el-dropdown-item>
               <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
@@ -81,7 +81,7 @@
           <div class="template-actions">
             <el-button type="primary" size="mini" @click="useTemplate(tpl)">使用该模板</el-button>
             <el-button size="mini" @click="setPreferred(tpl)">
-              {{ preferredTemplateId === tpl.id ? "已设为默认" : "设为默认" }}
+              {{ preferredTemplateId === tpl.id ? '已设为默认' : '设为默认' }}
             </el-button>
           </div>
         </div>
@@ -115,30 +115,6 @@
       <el-empty v-else description="暂无简历" />
     </section>
 
-    <section class="section">
-      <div class="section-title align">
-        <div>
-          <h2>用户点评</h2>
-          <span>对产品体验的真实反馈，会展示昵称与时间</span>
-        </div>
-        <div class="actions">
-          <el-button @click="fetchReviews">刷新</el-button>
-          <el-button type="primary" @click="openReviewDialog">写点评</el-button>
-        </div>
-      </div>
-
-      <div class="review-grid" v-if="reviews.length">
-        <div class="review-card" v-for="r in reviews" :key="r.id">
-          <div class="review-head">
-            <div class="review-nick">{{ r.nickname }}</div>
-            <div class="review-time">{{ r.created_at }}</div>
-          </div>
-          <div class="review-content">{{ r.content }}</div>
-        </div>
-      </div>
-      <el-empty v-else description="暂无点评" />
-    </section>
-
     <el-dialog
       title="模板配置中心"
       :visible.sync="templateCenterVisible"
@@ -156,7 +132,7 @@
             <div class="template-center-actions">
               <el-button type="primary" size="mini" @click="useTemplate(tpl)">使用模板</el-button>
               <el-button size="mini" @click="setPreferred(tpl)">
-                {{ preferredTemplateId === tpl.id ? "默认模板" : "设为默认" }}
+                {{ preferredTemplateId === tpl.id ? '默认模板' : '设为默认' }}
               </el-button>
             </div>
           </div>
@@ -166,82 +142,57 @@
         <el-button @click="templateCenterVisible = false">关闭</el-button>
       </span>
     </el-dialog>
-
-    <el-dialog title="写点评" :visible.sync="reviewDialogVisible" width="560px">
-      <el-form :model="reviewForm" label-width="80px">
-        <el-form-item label="评价内容" required>
-          <el-input
-            type="textarea"
-            :rows="5"
-            maxlength="2000"
-            show-word-limit
-            v-model="reviewForm.content"
-            placeholder="请写下你对产品、体验、功能的评价（最多 2000 字）"
-          />
-        </el-form-item>
-      </el-form>
-      <span slot="footer" class="dialog-footer">
-        <el-button @click="reviewDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="reviewSubmitting" @click="submitReview">提交</el-button>
-      </span>
-    </el-dialog>
   </div>
 </template>
 
 <script>
-import { listResumes } from "../api/resume"
-import { listTemplates } from "../api/templates"
-import { listReviews, createReview } from "../api/reviews"
-import store from "../store"
+import { listResumes } from '../api/resume'
+import { listTemplates } from '../api/templates'
+import store from '../store'
 
 export default {
   data() {
     return {
       items: [],
       templates: [],
-      reviews: [],
-      preferredTemplateId: localStorage.getItem("preferredTemplateId") || "",
+      preferredTemplateId: localStorage.getItem('preferredTemplateId') || '',
       templateCenterVisible: false,
-      logoUrl: "",
-      userEmail: "",
+      logoUrl: '',
+      userEmail: '',
       userId: 0,
-      avatarUrl: "",
-      reviewDialogVisible: false,
-      reviewSubmitting: false,
-      reviewForm: { content: "" },
+      avatarUrl: '',
       heroSlides: [
-        { id: "slide-1", image: "" },
-        { id: "slide-2", image: "" },
-        { id: "slide-3", image: "" }
+        { id: 'slide-1', image: '' },
+        { id: 'slide-2', image: '' },
+        { id: 'slide-3', image: '' }
       ]
     }
   },
   computed: {
     avatarText() {
       if (this.userEmail) return this.userEmail.slice(0, 1).toUpperCase()
-      return "U"
+      return 'U'
     }
   },
   async created() {
     this.initUserFromToken()
-    await Promise.all([this.fetchData(), this.fetchTemplates(), this.fetchReviews()])
+    await Promise.all([this.fetchData(), this.fetchTemplates()])
   },
   methods: {
     initUserFromToken() {
-      const token = store.state.token || localStorage.getItem("token") || ""
+      const token = store.state.token || localStorage.getItem('token') || ''
       if (!token) return
-      const parts = token.split(".")
+      const parts = token.split('.')
       if (parts.length < 2) return
       try {
-        const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")))
-        this.userEmail = payload.email || ""
+        const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')))
+        this.userEmail = payload.email || ''
         this.userId = Number(payload.user_id || 0)
       } catch (e) {
         // ignore
       }
 
-      // Optional: allow other pages to persist a profile avatar url.
-      const cached = localStorage.getItem("profileAvatarUrl") || ""
+      const cached = localStorage.getItem('profileAvatarUrl') || ''
       if (cached) {
         this.avatarUrl = cached
       }
@@ -261,63 +212,24 @@ export default {
       try {
         const res = await listTemplates()
         if (res.data.code !== 0) {
-          this.$message.error(res.data.message || "模板加载失败")
+          this.$message.error(res.data.message || '模板加载失败')
           return
         }
         this.templates = res.data.data.items || []
       } catch (err) {
-        this.$message.error("模板加载失败")
+        this.$message.error('模板加载失败')
       }
     },
     async fetchData() {
       try {
         const res = await listResumes()
         if (res.data.code !== 0) {
-          this.$message.error(res.data.message || "获取失败")
+          this.$message.error(res.data.message || '获取失败')
           return
         }
         this.items = res.data.data.items || []
       } catch (err) {
-        this.$message.error("获取失败")
-      }
-    },
-    async fetchReviews() {
-      try {
-        const res = await listReviews()
-        if (res.data.code !== 0) {
-          this.$message.error(res.data.message || "点评加载失败")
-          return
-        }
-        this.reviews = res.data.data.items || []
-      } catch (err) {
-        this.$message.error("点评加载失败")
-      }
-    },
-    openReviewDialog() {
-      this.reviewForm.content = ""
-      this.reviewDialogVisible = true
-    },
-    async submitReview() {
-      const content = (this.reviewForm.content || "").trim()
-      if (!content) {
-        this.$message.warning("请填写评价内容")
-        return
-      }
-      this.reviewSubmitting = true
-      try {
-        const res = await createReview({ content })
-        if (res.data.code !== 0) {
-          this.$message.error(res.data.message || "提交失败")
-          return
-        }
-        const item = res.data.data.item
-        this.reviews = [item].concat(this.reviews || [])
-        this.reviewDialogVisible = false
-        this.$message.success("已提交")
-      } catch (err) {
-        this.$message.error("提交失败")
-      } finally {
-        this.reviewSubmitting = false
+        this.$message.error('获取失败')
       }
     },
     open(item) {
@@ -326,38 +238,38 @@ export default {
     startWithDefault() {
       const templateId = this.preferredTemplateId
       if (templateId) {
-        this.$router.push({ path: "/resume", query: { template: templateId } })
+        this.$router.push({ path: '/resume', query: { template: templateId } })
         return
       }
-      this.$router.push("/resume")
+      this.$router.push('/resume')
     },
     useTemplate(tpl) {
-      this.$router.push({ path: "/resume", query: { template: tpl.id } })
+      this.$router.push({ path: '/resume', query: { template: tpl.id } })
       this.templateCenterVisible = false
     },
     setPreferred(tpl) {
       this.preferredTemplateId = tpl.id
-      localStorage.setItem("preferredTemplateId", tpl.id)
+      localStorage.setItem('preferredTemplateId', tpl.id)
       this.$message.success(`已设为默认：${tpl.name}`)
     },
     openTemplateCenter() {
       this.templateCenterVisible = true
     },
     handleUserCommand(cmd) {
-      if (cmd === "logout") {
+      if (cmd === 'logout') {
         this.logout()
         return
       }
-      if (cmd === "start") {
+      if (cmd === 'start') {
         this.startWithDefault()
       }
     },
     logout() {
-      store.commit("clearToken")
-      this.$router.push("/login")
+      store.commit('clearToken')
+      this.$router.push('/login')
     },
     formatTime(v) {
-      if (!v) return "-"
+      if (!v) return '-'
       return new Date(v).toLocaleString()
     }
   }
@@ -486,11 +398,6 @@ export default {
 }
 .email-text {
   color: #111827;
-}
-.ghost {
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  color: #fff;
 }
 .hero-body {
   position: relative;
@@ -650,40 +557,6 @@ export default {
   margin-top: 8px;
   display: flex;
   gap: 8px;
-}
-.review-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 14px;
-}
-.review-card {
-  background: #fff;
-  border-radius: 14px;
-  padding: 14px 14px 12px;
-  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.06);
-  border: 1px solid rgba(15, 23, 42, 0.06);
-}
-.review-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-.review-nick {
-  font-weight: 700;
-  color: #111827;
-}
-.review-time {
-  font-size: 12px;
-  color: #6b7280;
-  white-space: nowrap;
-}
-.review-content {
-  font-size: 13px;
-  color: #374151;
-  line-height: 1.7;
-  white-space: pre-wrap;
 }
 .actions {
   display: flex;

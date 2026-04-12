@@ -37,7 +37,7 @@ type renderData struct {
 	Title      string
 	Name       string
 	MetaLine   string
-	AvatarURL  string
+	AvatarURL  template.URL
 	Modules    []renderModule
 	TemplateID string
 	Scale      float64
@@ -136,7 +136,7 @@ func RenderResumeHTML(v2 ResumeContentV2, title string, baseURL string) (string,
 		Title:      title,
 		Name:       name,
 		MetaLine:   strings.Join(meta, " | "),
-		AvatarURL:  avatar,
+		AvatarURL:  template.URL(avatar),
 		Modules:    mods,
 		TemplateID: templateID,
 		Scale:      scale,
@@ -187,8 +187,7 @@ func inlineUploadAvatarAsDataURL(avatar string) string {
 		return ""
 	}
 
-	// Keep consistent with router static mapping: r.Static("/uploads", "./storage/uploads").
-	full := filepath.Join("storage", "uploads", rel)
+	full := filepath.Join(UploadsRootDir(), rel)
 	b, err := os.ReadFile(full)
 	if err != nil || len(b) == 0 {
 		return ""

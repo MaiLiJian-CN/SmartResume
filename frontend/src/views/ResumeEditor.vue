@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="page">
     <div class="topbar">
       <div>
@@ -6,11 +6,22 @@
         <h2>简历编辑</h2>
         <p class="subtitle">模块化编辑：模块可增删、标题可改、顺序可调，右侧实时预览。</p>
       </div>
-      <div class="actions">
-        <el-button @click="openPreview">预览</el-button>
-        <el-button @click="exportPdf">导出 PDF</el-button>
-        <el-button @click="save">保存</el-button>
-        <el-button type="primary" @click="analyze">AI 分析</el-button>
+      <div class="actions-wrap">
+        <div class="actions">
+          <el-button @click="openPreview">预览</el-button>
+          <el-button @click="exportPdf">导出 PDF</el-button>
+          <el-button @click="save">保存</el-button>
+          <el-badge :value="analysisCount" :hidden="!analysisCount && !aiAnalyzing" class="analysis-badge">
+            <el-button @click="openAiDrawer">查看建议</el-button>
+          </el-badge>
+          <el-button type="primary" :loading="aiAnalyzing" @click="analyze">
+            {{ aiAnalyzing ? 'AI 分析中...' : 'AI 分析' }}
+          </el-button>
+        </div>
+        <div v-if="aiAnalyzing" class="ai-progress">
+          <i class="el-icon-loading"></i>
+          <span>AI 正在分析，建议会显示在右侧面板（已等待 {{ aiElapsedSec }}s）</span>
+        </div>
       </div>
     </div>
 
@@ -119,9 +130,6 @@
             </div>
           </el-card>
         </div>
-
-        <el-divider />
-        <pre class="result">{{ analysis }}</pre>
       </el-card>
 
       <el-card class="panel preview">
@@ -137,19 +145,110 @@
           </div>
         </div>
 
-        <div class="live-preview-frame" v-loading="livePreviewLoading">
-          <iframe
-            v-if="livePreviewHtml"
-            ref="liveIframe"
-            class="iframe"
-            :srcdoc="livePreviewHtml"
-            sandbox="allow-same-origin"
-            @load="onLiveIframeLoad"
-          ></iframe>
-          <el-empty v-else description="暂无预览内容" />
+        <div class="preview-stage">
+          <div v-if="analysisRequested || analysisAvailable || aiAnalyzing" class="analysis-pill" @click="openAiDrawer">
+            <span class="analysis-pill-title">AI 建议</span>
+            <span class="analysis-pill-count">{{ analysisBadgeText }}</span>
+          </div>
+          <div class="live-preview-frame" v-loading="livePreviewLoading">
+            <iframe
+              v-if="livePreviewHtml"
+              ref="liveIframe"
+              class="iframe"
+              :srcdoc="livePreviewHtml"
+              sandbox="allow-same-origin"
+              @load="onLiveIframeLoad"
+            ></iframe>
+            <el-empty v-else description="暂无预览内容" />
+          </div>
         </div>
       </el-card>
     </div>
+
+    <el-drawer
+      :visible.sync="aiDrawerVisible"
+      :with-header="false"
+      :append-to-body="true"
+      size="460px"
+      custom-class="ai-drawer"
+    >
+      <div class="ai-drawer-panel">
+        <div class="ai-drawer-head">
+          <div>
+            <div class="ai-drawer-title">AI 润色建议</div>
+            <div class="ai-drawer-subtitle">基于当前简历内容生成，便于对照修改</div>
+          </div>
+          <el-button type="text" icon="el-icon-close" @click="aiDrawerVisible = false"></el-button>
+        </div>
+
+        <div class="ai-drawer-body">
+          <div v-if="aiAnalyzing" class="ai-status-card">
+            <div class="ai-status-icon">
+              <i class="el-icon-loading"></i>
+            </div>
+            <div class="ai-status-title">AI 正在分析简历</div>
+            <div class="ai-status-text">已等待 {{ aiElapsedSec }}s，请保持当前页面，建议生成后会直接显示在这里。</div>
+          </div>
+
+          <div v-else-if="analysisError" class="ai-status-card error">
+            <div class="ai-status-title">本次分析未完成</div>
+            <div class="ai-status-text">{{ analysisError }}</div>
+          </div>
+
+          <el-empty
+            v-else-if="!analysisRequested"
+            description="点击“AI 分析”后，建议会显示在这里"
+          />
+
+          <template v-else-if="analysisAvailable">
+            <div v-if="analysisData.overall_score !== null" class="ai-score-panel">
+              <div class="ai-score-main">
+                <div class="ai-score-label">综合评分</div>
+                <div class="ai-score-value">{{ analysisData.overall_score }}</div>
+                <div class="ai-score-total">/ 100</div>
+              </div>
+              <div v-if="analysisData.score_breakdown.length" class="ai-score-grid">
+                <div v-for="(item, idx) in analysisData.score_breakdown" :key="'score-' + idx" class="ai-score-card">
+                  <div class="ai-score-card-head">
+                    <span class="ai-score-card-label">{{ item.label || item.key }}</span>
+                    <span class="ai-score-card-value">{{ item.score }}</span>
+                  </div>
+                  <div v-if="item.comment" class="ai-score-card-text">{{ item.comment }}</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ai-summary-card">
+              <div class="ai-summary-label">摘要</div>
+              <div class="ai-summary-text">{{ analysisData.summary || '暂无摘要' }}</div>
+            </div>
+
+            <div v-if="analysisData.advice" class="ai-advice-card">
+              <div class="ai-summary-label">总体建议</div>
+              <div class="ai-summary-text">{{ analysisData.advice }}</div>
+            </div>
+
+            <div class="ai-suggestion-list">
+              <div v-for="(it, idx) in analysisData.suggestions" :key="'s-' + idx" class="ai-suggestion-item">
+                <div class="ai-suggestion-head">
+                  <el-tag size="mini" :type="severityTagType(it.severity)">{{ severityLabel(it.severity) }}</el-tag>
+                  <span class="ai-issue">{{ idx + 1 }}. {{ it.issue || '可优化项' }}</span>
+                </div>
+                <div v-if="it.suggestion" class="ai-suggestion-text">{{ it.suggestion }}</div>
+                <code v-if="it.path" class="ai-path">{{ it.path }}</code>
+              </div>
+            </div>
+
+            <pre v-if="analysisData.raw && !analysisData.suggestions.length" class="result">{{ analysisData.raw }}</pre>
+          </template>
+
+          <div v-else class="ai-status-card">
+            <div class="ai-status-title">分析已完成</div>
+            <div class="ai-status-text">AI 已返回结果，但当前没有可展示的建议。你可以调整简历内容后再次分析。</div>
+          </div>
+        </div>
+      </div>
+    </el-drawer>
 
     <el-dialog title="预览" :visible.sync="previewVisible" width="860px">
       <div class="preview-frame">
@@ -240,7 +339,13 @@ export default {
     return {
       form: { title: '默认简历' },
       content: defaultV2(),
-      analysis: '',
+      analysisData: { summary: '', suggestions: [], ai_report_id: 0, raw: '', advice: '', overall_score: null, score_breakdown: [] },
+      analysisRequested: false,
+      analysisError: '',
+      aiDrawerVisible: false,
+      aiAnalyzing: false,
+      aiElapsedSec: 0,
+      aiElapsedTimer: null,
       previewVisible: false,
       previewHtml: '',
 
@@ -249,6 +354,7 @@ export default {
       liveA4HeightPx: 0,
       liveContentHeightPx: 0,
       livePageCount: 1,
+      liveViewportZoom: 1,
       previewScaleOverride: null,
       livePreviewTimer: null
     }
@@ -285,6 +391,19 @@ export default {
       const scale = Math.round(this.effectivePreviewScale * 100)
       if (!this.liveA4HeightPx) return `缩放 ${scale}%`
       return this.isOverOnePage ? `预计 ${this.livePageCount} 页（缩放 ${scale}%）` : `预计 1 页（缩放 ${scale}%）`
+    },
+    analysisAvailable() {
+      const suggestions = Array.isArray(this.analysisData.suggestions) ? this.analysisData.suggestions : []
+      return Boolean(this.analysisData.summary || this.analysisData.raw || this.analysisData.advice || suggestions.length)
+    },
+    analysisCount() {
+      return Array.isArray(this.analysisData.suggestions) ? this.analysisData.suggestions.length : 0
+    },
+    analysisBadgeText() {
+      if (this.aiAnalyzing) return '分析中...'
+      if (this.analysisCount > 0) return `${this.analysisCount} 条`
+      if (this.analysisRequested) return '查看结果'
+      return '待生成'
     }
   },
   async created() {
@@ -295,6 +414,14 @@ export default {
     }
     await this.loadTemplateIfNeeded()
     this.scheduleLivePreview()
+  },
+  mounted() {
+    window.addEventListener('resize', this.handleViewportResize)
+  },
+  beforeDestroy() {
+    if (this.livePreviewTimer) clearTimeout(this.livePreviewTimer)
+    if (this.aiElapsedTimer) clearInterval(this.aiElapsedTimer)
+    window.removeEventListener('resize', this.handleViewportResize)
   },
   watch: {
     content: {
@@ -317,12 +444,70 @@ export default {
       }
       this.$router.push('/dashboard')
     },
+    openAiDrawer() {
+      this.aiDrawerVisible = true
+    },
+    handleViewportResize() {
+      if (!this.livePreviewHtml) return
+      this.$nextTick(() => {
+        this.fitLivePreviewViewport()
+      })
+    },
+    startAnalyzeTimer() {
+      this.aiElapsedSec = 0
+      if (this.aiElapsedTimer) clearInterval(this.aiElapsedTimer)
+      this.aiElapsedTimer = setInterval(() => {
+        this.aiElapsedSec += 1
+      }, 1000)
+    },
+    stopAnalyzeTimer() {
+      if (this.aiElapsedTimer) {
+        clearInterval(this.aiElapsedTimer)
+        this.aiElapsedTimer = null
+      }
+    },
+    severityTagType(severity) {
+      const v = String(severity || '').toLowerCase()
+      if (v === 'high') return 'danger'
+      if (v === 'medium') return 'warning'
+      if (v === 'low') return 'info'
+      return ''
+    },
+    severityLabel(severity) {
+      const v = String(severity || '').toLowerCase()
+      if (v === 'high') return '高'
+      if (v === 'medium') return '中'
+      if (v === 'low') return '低'
+      return '建议'
+    },
+    normalizeAnalyzeData(data) {
+      const payload = data || {}
+      return {
+        summary: String(payload.summary || ''),
+        suggestions: Array.isArray(payload.suggestions) ? payload.suggestions : [],
+        ai_report_id: Number(payload.ai_report_id || 0),
+        raw: String(payload.analysis || ''),
+        advice: String(payload.advice || ''),
+        overall_score: payload.overall_score === undefined || payload.overall_score === null ? null : Number(payload.overall_score),
+        score_breakdown: Array.isArray(payload.score_breakdown) ? payload.score_breakdown : []
+      }
+    },
+    resolveAssetUrl(value) {
+      const raw = String(value || '').trim()
+      if (!raw) return ''
+      if (raw.startsWith('data:')) return raw
+      if (/^https?:\/\//i.test(raw)) return raw
+      if (raw.startsWith('/uploads/')) return raw
+      if (raw.startsWith('uploads/')) return `/${raw}`
+      return raw
+    },
     normalizeContent(v) {
       // Defensive defaults so the editor doesn't crash on partial payloads.
       const base = defaultV2()
       const next = Object.assign(base, v || {})
       next.schema_version = 2
       next.basic = Object.assign(base.basic, (v && v.basic) || {})
+      next.basic.avatar_url = this.resolveAssetUrl(next.basic.avatar_url)
       next.settings = Object.assign({}, base.settings, (v && v.settings) || {})
       if (next.settings.page_fit_scale === undefined || next.settings.page_fit_scale === null) {
         next.settings.page_fit_scale = 1
@@ -395,6 +580,7 @@ export default {
       }
 
       await this.recomputeLivePageStatus()
+      this.fitLivePreviewViewport()
     },
     async recomputeLivePageStatus() {
       const iframe = this.$refs.liveIframe
@@ -430,6 +616,39 @@ export default {
       this.livePageCount = pages
 
       this.injectA4GuideLine(doc, a4, pages)
+    },
+    fitLivePreviewViewport() {
+      const iframe = this.$refs.liveIframe
+      if (!iframe || !iframe.contentDocument) return
+
+      const doc = iframe.contentDocument
+      const page = doc.querySelector('.page')
+      if (!page) return
+
+      doc.body.style.margin = '0'
+      doc.body.style.padding = '16px'
+      doc.body.style.boxSizing = 'border-box'
+      doc.body.style.display = 'flex'
+      doc.body.style.justifyContent = 'center'
+      doc.body.style.alignItems = 'flex-start'
+
+      page.style.zoom = '1'
+      page.style.margin = '0 auto'
+
+      const pageRect = page.getBoundingClientRect()
+      if (!pageRect.width || !pageRect.height) return
+
+      const viewportWidth = Math.max(iframe.clientWidth - 32, 320)
+      const viewportHeight = Math.max(iframe.clientHeight - 32, 320)
+      const widthFit = viewportWidth / pageRect.width
+      const heightFit = viewportHeight / pageRect.height
+      const fit = this.livePageCount <= 1 ? Math.min(widthFit, heightFit, 1) : Math.min(widthFit, 1)
+      const zoom = Math.max(0.55, Math.min(1, Number(fit.toFixed(4))))
+
+      page.style.zoom = String(zoom)
+      doc.body.style.overflowY = this.livePageCount <= 1 ? 'hidden' : 'auto'
+      doc.body.style.overflowX = 'hidden'
+      this.liveViewportZoom = zoom
     },
     injectA4GuideLine(doc, a4HeightPx, pageCount) {
       const page = doc.querySelector('.page')
@@ -467,6 +686,7 @@ export default {
 
       if (this.livePageCount <= 1) {
         this.previewScaleOverride = null
+        this.fitLivePreviewViewport()
         this.$message.success('已在1页内')
         return
       }
@@ -484,6 +704,7 @@ export default {
         this.previewScaleOverride = null
         iframe.contentDocument.documentElement.style.setProperty('--sr-scale', String(this.pageFitScale))
         await this.recomputeLivePageStatus()
+        this.fitLivePreviewViewport()
         return
       }
 
@@ -504,6 +725,7 @@ export default {
       this.$set(this.content.settings, 'page_fit_scale', finalScale)
       iframe.contentDocument.documentElement.style.setProperty('--sr-scale', String(finalScale))
       await this.recomputeLivePageStatus()
+      this.fitLivePreviewViewport()
       this.$message.success(`已设置缩放 ${Math.round(finalScale * 100)}%（记得保存）`)
     },
     async resetPageFit() {
@@ -514,6 +736,7 @@ export default {
       if (iframe && iframe.contentDocument) {
         iframe.contentDocument.documentElement.style.setProperty('--sr-scale', '1')
         await this.recomputeLivePageStatus()
+        this.fitLivePreviewViewport()
       }
     },
     async loadTemplateIfNeeded() {
@@ -626,25 +849,30 @@ export default {
           this.$message.error(res.data.message || '上传失败')
           return
         }
-        this.content.basic.avatar_url = res.data.data.url
+        this.$set(this.content.basic, 'avatar_url', this.resolveAssetUrl(res.data.data.url))
       } catch (err) {
         this.$message.error('上传失败')
       }
     },
-    async save() {
+    async save(options = {}) {
+      const silent = Boolean(options.silent)
       const payload = { title: this.form.title, content: this.content }
       try {
-        if (this.$route.params.id) {
-          await updateResume(this.$route.params.id, payload)
+        let resumeId = this.$route.params.id ? Number(this.$route.params.id) : 0
+        if (resumeId) {
+          await updateResume(resumeId, payload)
         } else {
           const res = await createResume(payload)
           if (res.data.code === 0 && res.data.data && res.data.data.item) {
-            this.$router.replace(`/resume/${res.data.data.item.id}`)
+            resumeId = Number(res.data.data.item.id || 0)
+            await this.$router.replace(`/resume/${resumeId}`)
           }
         }
-        this.$message.success('已保存')
+        if (!silent) this.$message.success('已保存')
+        return resumeId
       } catch (err) {
-        this.$message.error('保存失败')
+        if (!silent) this.$message.error('保存失败')
+        return 0
       }
     },
     async openPreview() {
@@ -685,16 +913,38 @@ export default {
       }
     },
     async analyze() {
-      const payload = {
-        resume_id: this.$route.params.id ? Number(this.$route.params.id) : 0,
-        content: this.content
-      }
-      const res = await analyzeResume(payload)
-      if (res.data.code !== 0) {
-        this.$message.error(res.data.message || '分析失败')
+      const resumeId = await this.save({ silent: true })
+      if (!resumeId) {
+        this.$message.warning('请先保存简历')
         return
       }
-      this.analysis = res.data.data.analysis || ''
+
+      this.analysisRequested = true
+      this.analysisError = ''
+      this.analysisData = { summary: '', suggestions: [], ai_report_id: 0, raw: '', advice: '', overall_score: null, score_breakdown: [] }
+      this.aiDrawerVisible = true
+      this.aiAnalyzing = true
+      this.startAnalyzeTimer()
+
+      try {
+        const res = await analyzeResume({ resume_id: resumeId, max_suggestions: 6 }, { timeout: 70000 })
+        if (res.data.code !== 0) {
+          this.analysisError = res.data.message || '分析失败'
+          this.$message.error(this.analysisError)
+          return
+        }
+        this.analysisData = this.normalizeAnalyzeData((res.data && res.data.data) || {})
+        if (!this.analysisAvailable) {
+          this.analysisError = 'AI 已返回结果，但当前没有可展示的建议。'
+        }
+        this.$message.success('AI 分析完成')
+      } catch (err) {
+        this.analysisError = 'AI 分析超时或失败，请稍后重试'
+        this.$message.error(this.analysisError)
+      } finally {
+        this.aiAnalyzing = false
+        this.stopAnalyzeTimer()
+      }
     }
   }
 }
@@ -718,9 +968,26 @@ export default {
   color: #6b7280;
   margin-top: 4px;
 }
+.actions-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
 .actions {
   display: flex;
   gap: 8px;
+  align-items: center;
+}
+.analysis-badge {
+  line-height: 1;
+}
+.ai-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #2563eb;
 }
 .preview-frame {
   height: 70vh;
@@ -737,8 +1004,9 @@ export default {
 }
 .grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1.02fr) minmax(760px, 0.98fr);
   gap: 16px;
+  align-items: start;
 }
 .panel {
   min-height: 640px;
@@ -762,8 +1030,34 @@ export default {
   display: flex;
   gap: 8px;
 }
+.preview-stage {
+  position: relative;
+}
+.analysis-pill {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.88);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.16);
+}
+.analysis-pill-title {
+  font-weight: 700;
+}
+.analysis-pill-count {
+  font-size: 12px;
+  color: #bfdbfe;
+}
 .live-preview-frame {
-  height: 72vh;
+  height: calc(100vh - 170px);
+  min-height: 820px;
   background: #f3f4f6;
   border: 1px solid #e5e7eb;
   border-radius: 10px;
@@ -826,6 +1120,10 @@ export default {
 }
 .preview {
   background: #f4f6f8;
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  max-height: calc(100vh - 32px);
 }
 .resume {
   background: #ffffff;
@@ -944,14 +1242,217 @@ export default {
   color: #6b7280;
   font-size: 12px;
 }
+.ai-drawer-panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #fbfdff 0%, #f8fafc 100%);
+}
+.ai-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 24px 24px 16px;
+  border-bottom: 1px solid #e5e7eb;
+}
+.ai-drawer-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: #111827;
+}
+.ai-drawer-subtitle {
+  margin-top: 6px;
+  font-size: 13px;
+  color: #6b7280;
+}
+.ai-drawer-body {
+  flex: 1;
+  overflow: auto;
+  padding: 20px 24px 24px;
+}
+.ai-status-card {
+  padding: 18px 16px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #dbeafe;
+  box-shadow: 0 8px 18px rgba(148, 163, 184, 0.08);
+}
+.ai-status-card.error {
+  border-color: #fecaca;
+  background: #fff7f7;
+}
+.ai-status-icon {
+  margin-bottom: 10px;
+  font-size: 20px;
+  color: #2563eb;
+}
+.ai-status-title {
+  margin-bottom: 6px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #111827;
+}
+.ai-status-text {
+  color: #4b5563;
+  line-height: 1.7;
+}
+.ai-summary-card {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #eff6ff 0%, #eef2ff 100%);
+  border: 1px solid #dbeafe;
+}
+.ai-score-panel {
+  margin-bottom: 16px;
+  padding: 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #111827 0%, #1e3a8a 100%);
+  color: #fff;
+}
+.ai-score-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ai-score-label {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.78);
+}
+.ai-score-value {
+  font-size: 38px;
+  line-height: 1;
+  font-weight: 700;
+}
+.ai-score-total {
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.72);
+}
+.ai-score-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.ai-score-card {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.ai-score-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ai-score-card-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ai-score-card-value {
+  font-size: 18px;
+  font-weight: 700;
+}
+.ai-score-card-text {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.8);
+}
+.ai-advice-card {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+}
+.ai-summary-label {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #2563eb;
+  letter-spacing: 0.08em;
+}
+.ai-summary-text {
+  color: #1f2937;
+  line-height: 1.7;
+}
+.ai-suggestion-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ai-suggestion-item {
+  padding: 14px 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 8px 18px rgba(148, 163, 184, 0.08);
+}
+.ai-suggestion-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ai-issue {
+  color: #111827;
+  font-weight: 600;
+}
+.ai-suggestion-text {
+  margin-top: 8px;
+  color: #374151;
+  line-height: 1.7;
+}
+.ai-path {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: #f3f4f6;
+  color: #4b5563;
+}
 .result {
+  margin-top: 16px;
   background: #f6f8fa;
   padding: 12px;
   border-radius: 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
-@media (max-width: 1100px) {
+@media (max-width: 1280px) {
   .grid {
     grid-template-columns: 1fr;
+  }
+  .preview {
+    position: static;
+    max-height: none;
+  }
+  .live-preview-frame {
+    height: 78vh;
+    min-height: 720px;
+  }
+}
+@media (max-width: 1100px) {
+  .topbar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .actions-wrap {
+    width: 100%;
+    align-items: flex-start;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .preview {
+    position: static;
+    max-height: none;
   }
   .item-row {
     grid-template-columns: 1fr;
@@ -965,6 +1466,19 @@ export default {
   }
   .module-title {
     max-width: 100%;
+  }
+}
+@media (max-width: 768px) {
+  .page {
+    padding: 16px;
+  }
+  .live-preview-frame {
+    height: 70vh;
+    min-height: 520px;
+  }
+  .avatar-row {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 </style>

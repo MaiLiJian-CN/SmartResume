@@ -23,20 +23,8 @@ func requestBaseURL(c *gin.Context) string {
 		return strings.TrimRight(strings.TrimSpace(cfg.PublicBaseURL), "/")
 	}
 
-	// If the frontend is calling this API from a browser, Origin is the most reliable public base.
-	if origin := strings.TrimSpace(c.GetHeader("Origin")); origin != "" {
-		if u, err := url.Parse(origin); err == nil && u.Scheme != "" && u.Host != "" {
-			return u.Scheme + "://" + u.Host
-		}
-	}
-	// Fallback to Referer.
-	if ref := strings.TrimSpace(c.GetHeader("Referer")); ref != "" {
-		if u, err := url.Parse(ref); err == nil && u.Scheme != "" && u.Host != "" {
-			return u.Scheme + "://" + u.Host
-		}
-	}
-
-	// Prefer reverse-proxy headers so we don't generate http URLs behind TLS-terminating proxies.
+	// Prefer reverse-proxy headers or the current request host so uploads resolve to the backend,
+	// not to the frontend dev server origin.
 	proto := strings.TrimSpace(c.GetHeader("X-Forwarded-Proto"))
 	if proto != "" {
 		if i := strings.Index(proto, ","); i >= 0 {
@@ -57,7 +45,22 @@ func requestBaseURL(c *gin.Context) string {
 		host = c.Request.Host
 	}
 
-	return proto + "://" + host
+	if proto != "" && host != "" {
+		return proto + "://" + host
+	}
+
+	if origin := strings.TrimSpace(c.GetHeader("Origin")); origin != "" {
+		if u, err := url.Parse(origin); err == nil && u.Scheme != "" && u.Host != "" {
+			return u.Scheme + "://" + u.Host
+		}
+	}
+	if ref := strings.TrimSpace(c.GetHeader("Referer")); ref != "" {
+		if u, err := url.Parse(ref); err == nil && u.Scheme != "" && u.Host != "" {
+			return u.Scheme + "://" + u.Host
+		}
+	}
+
+	return ""
 }
 
 func ResumePreviewHTMLByContent(c *gin.Context) {
@@ -125,9 +128,10 @@ func ResumePreviewHTML(c *gin.Context) {
 
 func ExportResumePDF(c *gin.Context) {
 	userID := userIDFromContext(c)
+	resumeID := c.Param("id")
 
 	var item models.Resume
-	if err := services.DB.Where("id = ? AND user_id = ?", c.Param("id"), userID).First(&item).Error; err != nil {
+	if err := services.DB.Where("id = ? AND user_id = ?", resumeID, userID).First(&item).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"code": 404, "message": "not found"})
 		return
 	}

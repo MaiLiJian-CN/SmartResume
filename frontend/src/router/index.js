@@ -3,6 +3,7 @@ import Router from 'vue-router'
 
 import Login from '../views/Login.vue'
 import Register from '../views/Register.vue'
+import ResetPassword from '../views/ResetPassword.vue'
 import Dashboard from '../views/Dashboard.vue'
 import ResumeEditor from '../views/ResumeEditor.vue'
 import store from '../store'
@@ -15,6 +16,7 @@ const router = new Router({
     { path: '/', redirect: '/dashboard' },
     { path: '/login', component: Login },
     { path: '/register', component: Register },
+    { path: '/reset-password', component: ResetPassword },
     { path: '/dashboard', component: Dashboard, meta: { requiresAuth: true } },
     { path: '/resume/:id?', component: ResumeEditor, meta: { requiresAuth: true } }
   ]
@@ -26,7 +28,7 @@ router.beforeEach((to, from, next) => {
     next('/login')
     return
   }
-  if ((to.path === '/login' || to.path === '/register') && token) {
+  if ((to.path === '/login' || to.path === '/register' || to.path === '/reset-password') && token) {
     next('/dashboard')
     return
   }
