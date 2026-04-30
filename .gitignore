@@ -19,3 +19,24 @@ dist/
 
 # OS
 .DS_Store
+
+# Workspace / Runtime artifacts
+.gocache/
+tmp-*
+tmp-bin/
+.trae/
+
+# Runtime PID / temp outputs
+run/*.pid
+run/*.log
+logs/*.log
+
+# Frontend local check builds
+frontend/dist-check*/
+
+# Backend temporary backup artifacts
+backend/internal/services/*.go.*
+
+# Temporary browser profile/caches for PDF rendering
+backend/storage/chrome-profile/
+backend/storage/edge-profile-root/

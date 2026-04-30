@@ -1,230 +1,266 @@
-# AI 润色接口与实现方案（/api/ai/analyze）
+# AI 简历分析实现说明
 
-更新时间：2026-03-04
+本文档聚焦 SmartResume 中的 AI 简历分析能力，对接口、数据结构、提示词设计、调用策略、降级逻辑和前端展示方式做专项说明。
 
-## 1. 目标与原则
+## 1. 功能目标
 
-- 目标：用户在简历编辑页完成保存后，触发 AI 润色，得到结构化修改建议作为参考。
-- 原则：
-  - 先保存，再分析（以数据库版本为准，避免分析未保存草稿）。
-  - 返回结构化建议，前端可定位字段并提供“采纳”操作。
-  - 兼容失败场景（AI 超时、返回非 JSON、权限不匹配）。
+AI 分析能力用于帮助用户快速发现简历问题，而不是直接替用户生成整份简历。当前目标包括：
+- 对简历整体质量做摘要性判断
+- 对简历打分并给出分维度评分
+- 输出结构化建议，便于前端面板直接渲染
+- 将分析结果落库，供后续追踪和审计
 
 ## 2. 接口定义
 
-## 2.1 Endpoint
+接口：
 
-- `POST /api/ai/analyze`
-- Auth：`Authorization: Bearer <token>` 必填
-- Content-Type：`application/json`
+```http
+POST /api/ai/analyze
+Authorization: Bearer <token>
+Content-Type: application/json
+```
 
-## 2.2 请求体
+请求体支持两种模式：
 
-推荐请求（保存后分析）：
+### 2.1 基于已保存简历分析
 
 ```json
 {
   "resume_id": 123,
-  "context": "editor",
-  "max_suggestions": 10
+  "max_suggestions": 6
 }
 ```
 
-兼容请求（仅草稿分析，可选）：
+### 2.2 基于临时内容分析
 
 ```json
 {
-  "content": { "schema_version": 2, "basic": {}, "modules": [] },
-  "context": "editor",
-  "max_suggestions": 10
+  "content": {
+    "schema_version": 2,
+    "basic": {},
+    "modules": []
+  },
+  "max_suggestions": 6
 }
 ```
 
-字段约束：
+字段说明：
+- `resume_id`：优先推荐，后端会从数据库取简历内容
+- `content`：适合草稿分析或未保存内容
+- `max_suggestions`：建议数量上限，后端会做范围限制
 
-- `resume_id`：优先使用；提供时必须校验归属当前用户。
-- `content`：仅当 `resume_id` 不传时使用；建议大小 <= 200KB。
-- `context`：可选，默认 `editor`。
-- `max_suggestions`：可选，默认 10，建议上限 50。
+## 3. 返回结构
 
-## 2.3 成功响应
+当前后端返回两种结果：
+
+### 3.1 AI 结构化成功解析
 
 ```json
 {
   "code": 0,
   "message": "ok",
   "data": {
-    "summary": "整体结构完整，但项目经历缺少量化结果。",
+    "summary": "整体结构完整，但成果量化不足。",
+    "overall_score": 78,
+    "score_breakdown": [
+      {
+        "key": "quantified_impact",
+        "label": "成果量化",
+        "score": 65,
+        "comment": "经历描述中量化结果偏少"
+      }
+    ],
     "suggestions": [
       {
-        "id": "s1",
         "path": "modules[2].items[0].detail_html",
-        "issue": "缺少量化结果",
-        "suggestion": "补充量化成果，例如“将接口响应延迟降低 35%”。",
+        "issue": "缺少量化成果",
+        "suggestion": "补充数据指标，例如效率提升比例或项目规模。",
         "severity": "medium"
       }
     ],
-    "raw_text": "（可选）模型原始输出",
+    "advice": "优先补齐量化成果和岗位匹配关键词。",
     "ai_report_id": 42
   }
 }
 ```
 
-字段说明：
-
-- `summary`：一句话总结。
-- `suggestions[]`：结构化建议列表。
-- `path`：JSONPath-like 字段路径，用于前端定位和采纳。
-- `severity`：`low | medium | high`。
-- `ai_report_id`：分析记录 ID，便于历史查看和审计。
-
-## 2.4 错误响应示例
+### 3.2 模型输出未能结构化解析
 
 ```json
-{ "code": 400, "message": "invalid payload" }
-{ "code": 401, "message": "unauthorized" }
-{ "code": 403, "message": "forbidden resume access" }
-{ "code": 429, "message": "too many requests" }
-{ "code": 500, "message": "ai provider error" }
-{ "code": 504, "message": "ai timeout" }
-```
-
-## 3. 前端实现方式（ResumeEditor）
-
-## 3.1 交互流程（推荐）
-
-1. 用户点击“保存”后，获得/确认 `resume_id`。
-2. 显示“AI 润色建议”按钮（或“保存并润色”组合按钮）。
-3. 点击后调用 `POST /api/ai/analyze`，请求体仅发送 `resume_id`（推荐）。
-4. 展示 `summary` + `suggestions` 列表。
-5. 每条建议支持：
-  - “定位”：滚动并聚焦对应字段。
-  - “采纳”：将 `suggestion` 写入 `path` 对应字段（谨慎覆盖，建议二次确认）。
-
-## 3.2 前端数据结构建议
-
-```js
-aiResult: {
-  summary: '',
-  suggestions: [],
-  ai_report_id: 0,
-  raw_text: ''
-}
-```
-
-建议项：
-
-```js
 {
-  id: 's1',
-  path: 'modules[2].items[0].detail_html',
-  issue: '缺少量化结果',
-  suggestion: '补充量化成果...',
-  severity: 'medium'
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "analysis": "原始模型输出文本",
+    "ai_report_id": 42
+  }
 }
 ```
 
-## 3.3 采纳逻辑建议
+前端已兼容这两种模式，并优先展示结构化结果。
 
-- 对 `path` 做白名单解析，仅允许可编辑字段：
-  - `basic.*`
-  - `modules[i].title`
-  - `modules[i].content_html`
-  - `modules[i].items[j].detail_html`
-  - `modules[i].items[j].time/org/role`
-- 对富文本字段，默认“追加建议”优于“整段覆盖”。
-- 采纳后提示用户再次保存（将 AI 采纳结果持久化）。
+## 4. 后端实现架构
 
-## 3.4 UI 建议（最小可行）
+代码入口：
+- `backend/internal/handlers/ai.go`
+- `backend/internal/services/ai_client.go`
 
-- 在编辑页右侧增加“AI 建议面板”。
-- 按严重级别显示颜色标识。
-- 提供按钮：`定位`、`采纳`、`全部忽略`。
-- 分析中显示 loading，防重复点击。
+处理流程：
 
-## 4. 后端实现方式（Gin + GORM）
-
-## 4.1 Handler 流程
-
-1. 解析请求体，校验 `resume_id/content` 至少有一个。
-2. 若有 `resume_id`：
-  - 查询 `resumes`，校验归属当前用户。
-  - 使用 DB 中的 `content` 作为分析输入。
-3. 规范化内容到 V2（调用现有 `NormalizeResumeContentToV2`）。
-4. 构造 prompt 调用 AI provider（超时建议 8-12 秒）。
-5. 解析 AI 输出为结构化 JSON：
-  - 若返回非 JSON，走容错解析或降级为单条建议。
-6. 持久化到 `ai_reports`（`analysis` + `raw_text`）。
-7. 返回标准响应（含 `ai_report_id`）。
-
-## 4.2 请求与返回结构（Go 建议）
-
-```go
-type AnalyzeReq struct {
-    ResumeID       uint64          `json:"resume_id"`
-    Content        json.RawMessage `json:"content"`
-    Context        string          `json:"context"`
-    MaxSuggestions int             `json:"max_suggestions"`
-}
-
-type Suggestion struct {
-    ID         string `json:"id"`
-    Path       string `json:"path"`
-    Issue      string `json:"issue"`
-    Suggestion string `json:"suggestion"`
-    Severity   string `json:"severity"` // low|medium|high
-}
-
-type AnalyzeData struct {
-    Summary     string       `json:"summary"`
-    Suggestions []Suggestion `json:"suggestions"`
-    RawText     string       `json:"raw_text,omitempty"`
-    AIReportID  uint64       `json:"ai_report_id"`
-}
+```mermaid
+flowchart TD
+    A["接收请求"] --> B["校验 JWT 与参数"]
+    B --> C{"有 content ?"}
+    C -- 是 --> D["使用传入内容"]
+    C -- 否 --> E["按 resume_id 查询数据库"]
+    E --> D
+    D --> F["AnalyzeContent"]
+    F --> G{"Ark 调用成功?"}
+    G -- 是 --> H["解析结构化 JSON"]
+    G -- 否 --> I["规则降级分析"]
+    H --> J["写入 ai_reports"]
+    I --> J
+    J --> K["返回 summary / score / suggestions"]
 ```
 
-## 4.3 存储建议（ai_reports）
+## 5. 模型接入方式
 
-建议字段：
+当前采用火山方舟 Ark Runtime，支持豆包类模型。
 
-- `id` BIGINT UNSIGNED PK
-- `resume_id` BIGINT UNSIGNED NULL
-- `user_id` BIGINT UNSIGNED NOT NULL
-- `analysis` MEDIUMTEXT（存结构化 JSON）
-- `raw_text` MEDIUMTEXT（可选）
-- `created_at` DATETIME(3)
+后端会按以下顺序解析配置：
+- `ARK_API_KEY`
+- `AI_API_KEY`
+- `VOLCENGINE_API_KEY`
+- `API_KEY`
 
-说明：
+模型名解析支持：
+- `ARK_MODEL`
+- `AI_MODEL`
+- `ARK_ENDPOINT_ID`
+- `AI_ENDPOINT_ID`
+- 回退列表如 `ARK_MODEL_FALLBACKS`
 
-- 若当前表还没有 `raw_text` 字段，需要补 migration。
-- `analysis` 建议存 JSON 字符串，方便审计与回放。
+这意味着项目可以兼容多种部署习惯，不要求运维环境严格使用同一组变量名。
 
-## 4.4 稳定性与安全
+## 6. 提示词与输出结构设计
 
-- 限流：建议按用户限流（如 5 次/分钟）。
-- 超时：调用 provider 设置超时，超时返回 `504`。
-- 隐私：调用第三方模型前去敏或最小化传输字段。
-- 日志：避免打印完整简历正文，记录 `resume_id`、`ai_report_id`、错误码即可。
+当前提示词设计原则：
+- 强约束 JSON 输出
+- 固定字段名，降低前端解析复杂度
+- 使用中文描述问题和建议
+- 限制建议数量和字段长度
+- 要求评分有区分度，避免统一高分
 
-## 5. 与当前代码的对齐修改清单
+输出结构核心字段：
+- `summary`
+- `overall_score`
+- `score_breakdown`
+- `suggestions`
+- `advice`
 
-当前项目存在的差异：
+其中 `suggestions[].path` 采用 JSONPath 风格字段路径，用于未来支持字段级回写。
 
-- 现状后端仅返回 `analysis` 字符串。
-- 现状前端仅展示纯文本，不支持建议列表和采纳。
+## 7. 规则降级分析
 
-应修改为：
+当出现以下情况时，后端自动退回本地规则分析：
+- 没有配置可用 API Key
+- 没有可用模型
+- 模型调用失败
+- 超时
+- 返回内容不是合法 JSON，且无法提取出 JSON 主体
 
-1. 后端 `POST /api/ai/analyze` 返回 `summary + suggestions + ai_report_id`。
-2. 前端编辑页将“AI 分析”升级为“AI 润色建议”面板。
-3. 前端触发时机改为“保存后再分析”（或“保存并润色”）。
-4. `docs/api.md` 同步更新 AI 响应结构，避免文档冲突。
+规则分析当前覆盖：
+- 姓名缺失
+- 手机缺失
+- 邮箱缺失
+- 技能模块缺失
+- 文本模块为空
+- 经历项为空
+- 经历缺少量化结果
 
-## 6. cURL 示例
+降级结果与 AI 正常结果共享同一响应结构，这一点非常关键：
+- 前端展示逻辑无需区分“真 AI”还是“本地规则”
+- 用户始终能获得反馈
 
-```bash
-curl -X POST http://localhost:8080/api/ai/analyze \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"resume_id":123,"context":"editor","max_suggestions":10}'
+## 8. 前端展示方式
+
+前端主要实现在：
+- `frontend/src/views/ResumeEditor.vue`
+
+交互流程：
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant FE as ResumeEditor
+    participant BE as /api/ai/analyze
+
+    U->>FE: 点击 AI 分析
+    FE->>FE: 先静默保存简历
+    FE->>BE: POST analyze
+    BE-->>FE: AI 结果
+    FE->>FE: 渲染 Drawer
+    FE-->>U: 显示评分、摘要、建议列表
 ```
+
+前端展示内容：
+- 分析中加载状态
+- 已等待秒数
+- 综合评分面板
+- 分维度评分卡片
+- 摘要卡片
+- 总体建议卡片
+- 建议列表
+- 原始文本兜底展示
+
+## 9. 数据落库设计
+
+数据库表：
+- `ai_reports`
+
+当前字段：
+- `id`
+- `resume_id`
+- `user_id`
+- `analysis`
+- `created_at`
+
+当前实现里保存的是原始分析文本 `analysis`。如果后续需要：
+- 审计结构化字段
+- 做 AI 历史回放
+- 做建议采纳统计
+
+建议扩展：
+- `raw_text`
+- `analysis_json`
+- `provider`
+- `model`
+- `status`
+
+## 10. 稳定性设计
+
+当前 AI 模块已实现以下保护：
+- 模型超时控制
+- HTTP Client 超时控制
+- 代理异常绕过
+- 多模型依次回退
+- 本地规则兜底
+- 解析失败时尝试截取 JSON 子串
+
+这些机制共同保证：
+- 不是所有错误都会直接暴露为“AI 功能不可用”
+- 用户大多数情况下仍能得到可读建议
+
+## 11. 当前局限
+
+- 建议结果已结构化，但前端尚未做“定位字段并一键采纳”
+- AI 提示词尚未结合具体岗位 JD 做定制化匹配分析
+- AI 历史记录目前只保存原始文本，结构化复用能力有限
+- 没有用户级频控和调用配额治理
+
+## 12. 后续建议
+
+1. 增加基于目标岗位 JD 的匹配度分析。
+2. 为建议项增加“定位字段”和“采纳到表单”的前端回写机制。
+3. 将结构化分析 JSON 单独持久化，便于统计与回溯。
+4. 为 AI 接口增加频控、重试策略和监控指标。

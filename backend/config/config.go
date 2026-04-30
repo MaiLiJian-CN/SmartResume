@@ -12,8 +12,6 @@ type Config struct {
 	JwtSecret     string
 	MySQLDsn      string
 	PublicBaseURL string
-	AiProvider    string
-	AiApiKey      string
 }
 
 // Load reads configuration from backend/.env (if present) first,
@@ -28,8 +26,6 @@ func Load() *Config {
 		JwtSecret:     getValue(envFile, "JWT_SECRET", "dev-secret"),
 		MySQLDsn:      getValue(envFile, "MYSQL_DSN", "root:123456@tcp(127.0.0.1:3306)/smart_resume?parseTime=true"),
 		PublicBaseURL: strings.TrimRight(getValue(envFile, "PUBLIC_BASE_URL", ""), "/"),
-		AiProvider:    getValue(envFile, "AI_PROVIDER", "gpt"),
-		AiApiKey:      getValue(envFile, "AI_API_KEY", ""),
 	}
 }
 
@@ -55,7 +51,7 @@ func loadDotEnv(path string) map[string]string {
 		}
 		k := strings.TrimSpace(parts[0])
 		v := strings.TrimSpace(parts[1])
-		v = strings.Trim(v, "\"')")
+		v = strings.Trim(v, "\"'")
 		m[k] = v
 	}
 	return m

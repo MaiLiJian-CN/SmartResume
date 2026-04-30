@@ -48,6 +48,7 @@ func New(cfg *config.Config) *gin.Engine {
 		ai.Use(middleware.JWTAuth(cfg.JwtSecret))
 		{
 			ai.POST("/analyze", handlers.AnalyzeResume)
+			ai.POST("/rewrite", handlers.RewriteResumeByAI)
 		}
 
 		uploads := api.Group("/upload")

@@ -175,19 +175,19 @@
       <div class="ai-drawer-panel">
         <div class="ai-drawer-head">
           <div>
-            <div class="ai-drawer-title">AI 润色建议</div>
-            <div class="ai-drawer-subtitle">基于当前简历内容生成，便于对照修改</div>
+            <div class="ai-drawer-title">AI 简历协作</div>
+            <div class="ai-drawer-subtitle">先做第一轮分析，再根据模块追问生成一版新的模块内容</div>
           </div>
           <el-button type="text" icon="el-icon-close" @click="aiDrawerVisible = false"></el-button>
         </div>
 
         <div class="ai-drawer-body">
-          <div v-if="aiAnalyzing" class="ai-status-card">
+          <div v-if="aiAnalyzing || aiGeneratingDraft" class="ai-status-card">
             <div class="ai-status-icon">
               <i class="el-icon-loading"></i>
             </div>
-            <div class="ai-status-title">AI 正在分析简历</div>
-            <div class="ai-status-text">已等待 {{ aiElapsedSec }}s，请保持当前页面，建议生成后会直接显示在这里。</div>
+            <div class="ai-status-title">{{ aiAnalyzing ? 'AI 正在分析简历' : 'AI 正在生成新版简历内容' }}</div>
+            <div class="ai-status-text">已等待 {{ aiElapsedSec }}s，请保持当前页面，结果会直接显示在这里。</div>
           </div>
 
           <div v-else-if="analysisError" class="ai-status-card error">
@@ -228,6 +228,33 @@
               <div class="ai-summary-text">{{ analysisData.advice }}</div>
             </div>
 
+            <div v-if="analysisData.module_questions.length" class="ai-question-panel">
+              <div class="ai-section-head">
+                <div class="ai-section-title">第二轮补充信息</div>
+                <div class="ai-section-text">回答这些模块追问后，AI 会只改模块内容，不改基础信息。</div>
+              </div>
+              <div class="ai-question-list">
+                <div v-for="(q, idx) in analysisData.module_questions" :key="'q-' + q.id" class="ai-question-item">
+                  <div class="ai-question-meta">
+                    <span class="ai-question-index">{{ idx + 1 }}</span>
+                    <span class="ai-question-module">{{ q.module_title || q.module_id }}</span>
+                  </div>
+                  <div class="ai-question-text">{{ q.question }}</div>
+                  <div v-if="q.reason" class="ai-question-reason">{{ q.reason }}</div>
+                  <el-input
+                    v-model="aiQuestionAnswers[q.id]"
+                    type="textarea"
+                    :rows="4"
+                    resize="vertical"
+                    :placeholder="q.placeholder || '请输入补充信息'"
+                  />
+                </div>
+              </div>
+              <div class="ai-action-bar">
+                <el-button type="primary" :loading="aiGeneratingDraft" @click="generateAiDraft">生成新版模块内容</el-button>
+              </div>
+            </div>
+
             <div class="ai-suggestion-list">
               <div v-for="(it, idx) in analysisData.suggestions" :key="'s-' + idx" class="ai-suggestion-item">
                 <div class="ai-suggestion-head">
@@ -237,6 +264,27 @@
                 <div v-if="it.suggestion" class="ai-suggestion-text">{{ it.suggestion }}</div>
                 <code v-if="it.path" class="ai-path">{{ it.path }}</code>
               </div>
+            </div>
+
+            <div v-if="aiRewriteError" class="ai-status-card error ai-inline-status">
+              <div class="ai-status-title">新版内容未生成</div>
+              <div class="ai-status-text">{{ aiRewriteError }}</div>
+            </div>
+
+            <div v-if="hasAiDraft" class="ai-draft-card">
+              <div class="ai-section-head">
+                <div class="ai-section-title">新版模块内容已生成</div>
+                <div class="ai-section-text">{{ aiRewriteSummary || 'AI 已生成一版新的模块内容。' }}</div>
+              </div>
+              <div v-if="aiRewriteChangedModules.length" class="ai-chip-list">
+                <span v-for="item in aiRewriteChangedModules" :key="'changed-' + item.module_id" class="ai-chip">
+                  {{ item.module_title || item.module_id }}
+                </span>
+              </div>
+              <div class="ai-action-bar">
+                <el-button type="primary" @click="applyAiDraft">应用到当前简历</el-button>
+              </div>
+              <div class="ai-draft-tip">应用后只会更新模块内容，基础信息保持不变。应用后请再保存一次。</div>
             </div>
 
             <pre v-if="analysisData.raw && !analysisData.suggestions.length" class="result">{{ analysisData.raw }}</pre>
@@ -268,7 +316,7 @@
 </template>
 
 <script>
-import { createResume, updateResume, analyzeResume, getResume, previewResume, previewResumeByContent, exportResumePdf } from '../api/resume'
+import { createResume, updateResume, analyzeResume, rewriteResumeByAi, getResume, previewResume, previewResumeByContent, exportResumePdf } from '../api/resume'
 import { listTemplates } from '../api/templates'
 import { uploadAvatar } from '../api/upload'
 import RichTextEditor from '../components/RichTextEditor.vue'
@@ -339,13 +387,19 @@ export default {
     return {
       form: { title: '默认简历' },
       content: defaultV2(),
-      analysisData: { summary: '', suggestions: [], ai_report_id: 0, raw: '', advice: '', overall_score: null, score_breakdown: [] },
+      analysisData: { summary: '', suggestions: [], module_questions: [], ai_report_id: 0, raw: '', advice: '', overall_score: null, score_breakdown: [] },
       analysisRequested: false,
       analysisError: '',
       aiDrawerVisible: false,
       aiAnalyzing: false,
+      aiGeneratingDraft: false,
       aiElapsedSec: 0,
       aiElapsedTimer: null,
+      aiQuestionAnswers: {},
+      aiRewriteSummary: '',
+      aiRewriteChangedModules: [],
+      aiDraftContent: null,
+      aiRewriteError: '',
       previewVisible: false,
       previewHtml: '',
 
@@ -394,16 +448,21 @@ export default {
     },
     analysisAvailable() {
       const suggestions = Array.isArray(this.analysisData.suggestions) ? this.analysisData.suggestions : []
-      return Boolean(this.analysisData.summary || this.analysisData.raw || this.analysisData.advice || suggestions.length)
+      const questions = Array.isArray(this.analysisData.module_questions) ? this.analysisData.module_questions : []
+      return Boolean(this.analysisData.summary || this.analysisData.raw || this.analysisData.advice || suggestions.length || questions.length)
     },
     analysisCount() {
       return Array.isArray(this.analysisData.suggestions) ? this.analysisData.suggestions.length : 0
     },
     analysisBadgeText() {
       if (this.aiAnalyzing) return '分析中...'
+      if (this.aiGeneratingDraft) return '生成中...'
       if (this.analysisCount > 0) return `${this.analysisCount} 条`
       if (this.analysisRequested) return '查看结果'
       return '待生成'
+    },
+    hasAiDraft() {
+      return Boolean(this.aiDraftContent)
     }
   },
   async created() {
@@ -485,12 +544,39 @@ export default {
       return {
         summary: String(payload.summary || ''),
         suggestions: Array.isArray(payload.suggestions) ? payload.suggestions : [],
+        module_questions: Array.isArray(payload.module_questions) ? payload.module_questions : [],
         ai_report_id: Number(payload.ai_report_id || 0),
         raw: String(payload.analysis || ''),
         advice: String(payload.advice || ''),
         overall_score: payload.overall_score === undefined || payload.overall_score === null ? null : Number(payload.overall_score),
         score_breakdown: Array.isArray(payload.score_breakdown) ? payload.score_breakdown : []
       }
+    },
+    resetAiDraftState() {
+      this.aiQuestionAnswers = {}
+      this.aiRewriteSummary = ''
+      this.aiRewriteChangedModules = []
+      this.aiDraftContent = null
+      this.aiRewriteError = ''
+    },
+    seedQuestionAnswers(questions) {
+      const next = {}
+      ;(Array.isArray(questions) ? questions : []).forEach(q => {
+        const key = String(q.id || '')
+        if (!key) return
+        next[key] = ''
+      })
+      this.aiQuestionAnswers = next
+    },
+    collectAiAnswers() {
+      const questions = Array.isArray(this.analysisData.module_questions) ? this.analysisData.module_questions : []
+      return questions
+        .map(q => ({
+          question_id: q.id,
+          module_id: q.module_id,
+          answer: String((this.aiQuestionAnswers && this.aiQuestionAnswers[q.id]) || '').trim()
+        }))
+        .filter(item => item.module_id && item.answer)
     },
     resolveAssetUrl(value) {
       const raw = String(value || '').trim()
@@ -921,19 +1007,21 @@ export default {
 
       this.analysisRequested = true
       this.analysisError = ''
-      this.analysisData = { summary: '', suggestions: [], ai_report_id: 0, raw: '', advice: '', overall_score: null, score_breakdown: [] }
+      this.analysisData = { summary: '', suggestions: [], module_questions: [], ai_report_id: 0, raw: '', advice: '', overall_score: null, score_breakdown: [] }
+      this.resetAiDraftState()
       this.aiDrawerVisible = true
       this.aiAnalyzing = true
       this.startAnalyzeTimer()
 
       try {
-        const res = await analyzeResume({ resume_id: resumeId, max_suggestions: 6 }, { timeout: 70000 })
+        const res = await analyzeResume({ resume_id: resumeId, max_suggestions: 6, max_questions: 5 }, { timeout: 70000 })
         if (res.data.code !== 0) {
           this.analysisError = res.data.message || '分析失败'
           this.$message.error(this.analysisError)
           return
         }
         this.analysisData = this.normalizeAnalyzeData((res.data && res.data.data) || {})
+        this.seedQuestionAnswers(this.analysisData.module_questions)
         if (!this.analysisAvailable) {
           this.analysisError = 'AI 已返回结果，但当前没有可展示的建议。'
         }
@@ -945,6 +1033,55 @@ export default {
         this.aiAnalyzing = false
         this.stopAnalyzeTimer()
       }
+    },
+    async generateAiDraft() {
+      const resumeId = this.$route.params.id ? Number(this.$route.params.id) : 0
+      if (!resumeId) {
+        this.$message.warning('请先保存简历后再生成')
+        return
+      }
+      const answers = this.collectAiAnswers()
+      if (!answers.length) {
+        this.aiRewriteError = '请至少回答一条模块追问后再生成新版内容。'
+        this.$message.warning(this.aiRewriteError)
+        return
+      }
+
+      this.aiRewriteError = ''
+      this.aiGeneratingDraft = true
+      this.startAnalyzeTimer()
+      try {
+        const res = await rewriteResumeByAi({ resume_id: resumeId, answers }, { timeout: 90000 })
+        if (res.data.code !== 0) {
+          this.aiRewriteError = res.data.message || '新版内容生成失败'
+          this.$message.error(this.aiRewriteError)
+          return
+        }
+        const payload = (res.data && res.data.data) || {}
+        this.aiRewriteSummary = String(payload.summary || '')
+        this.aiRewriteChangedModules = Array.isArray(payload.changed_modules) ? payload.changed_modules : []
+        this.aiDraftContent = payload.revised_content || null
+        if (!this.aiDraftContent) {
+          this.aiRewriteError = 'AI 已返回结果，但没有生成可应用的新版内容。'
+          return
+        }
+        this.$message.success('已生成一版新的模块内容')
+      } catch (err) {
+        this.aiRewriteError = '新版内容生成超时或失败，请稍后重试'
+        this.$message.error(this.aiRewriteError)
+      } finally {
+        this.aiGeneratingDraft = false
+        this.stopAnalyzeTimer()
+      }
+    },
+    applyAiDraft() {
+      if (!this.aiDraftContent) {
+        this.$message.warning('当前没有可应用的新版内容')
+        return
+      }
+      this.content = this.normalizeContent(this.aiDraftContent)
+      this.scheduleLivePreview()
+      this.$message.success('新版模块内容已应用到编辑器，请确认后保存')
     }
   }
 }
@@ -1379,6 +1516,79 @@ export default {
   color: #1f2937;
   line-height: 1.7;
 }
+.ai-section-head {
+  margin-bottom: 10px;
+}
+.ai-section-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #111827;
+}
+.ai-section-text {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #6b7280;
+}
+.ai-question-panel {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #dbeafe;
+  box-shadow: 0 8px 18px rgba(148, 163, 184, 0.08);
+}
+.ai-question-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ai-question-item {
+  padding: 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+}
+.ai-question-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.ai-question-index {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 700;
+}
+.ai-question-module {
+  font-size: 12px;
+  font-weight: 700;
+  color: #1d4ed8;
+}
+.ai-question-text {
+  color: #111827;
+  font-weight: 600;
+  line-height: 1.7;
+  margin-bottom: 6px;
+}
+.ai-question-reason {
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #6b7280;
+  line-height: 1.6;
+}
+.ai-action-bar {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+}
 .ai-suggestion-list {
   display: flex;
   flex-direction: column;
@@ -1413,6 +1623,38 @@ export default {
   font-size: 12px;
   background: #f3f4f6;
   color: #4b5563;
+}
+.ai-inline-status {
+  margin-top: 16px;
+}
+.ai-draft-card {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ecfeff 0%, #eff6ff 100%);
+  border: 1px solid #bae6fd;
+}
+.ai-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ai-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.08);
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ai-draft-tip {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #475569;
 }
 .result {
   margin-top: 16px;
